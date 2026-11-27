@@ -441,6 +441,16 @@ private fun SettingsSection(state: UiState, onNotificationAccess: () -> Unit) {
         onChange = { Engine.setBargeIn(it) },
     )
     SettingSwitch(
+        title = "Guide mode",
+        subtitle =
+            "Gemini live voice only. It speaks up by itself when something new and important " +
+                "appears, such as a crossing, steps, an obstacle or a board with text, and stays " +
+                "quiet otherwise. It can miss things or be late: never rely on it alone.",
+        checked = state.guideMode,
+        enabled = !state.running,
+        onChange = { Engine.setGuideMode(it) },
+    )
+    SettingSwitch(
         title = "Use the phone camera instead of the glasses camera",
         subtitle =
             "Use this when the glasses link fails. Wear the phone on your chest with the " +
