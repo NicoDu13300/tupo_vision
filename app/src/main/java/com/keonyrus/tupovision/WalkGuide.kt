@@ -112,18 +112,26 @@ object WalkGuide {
     manager = lm
     appContext = app
     val first = JSONArray()
-    list.take(6).forEach { first.put("${it.text}, then ${it.metres} metres") }
-    return JSONObject()
-        .put("result", "guiding")
-        .put("destination", place)
-        .put("total_metres", totalMetres)
-        .put("total_minutes", totalMinutes)
-        .put("first_steps", first)
-        .put(
-            "note",
-            "Tell the user the time and distance and the first instruction. The phone will send " +
-                "[AUTO] messages for each turn. Also warn about crossings and obstacles you see.",
-        )
+    list.take(14).forEach { first.put("${it.text}, then continue ${it.metres} metres") }
+    val from = Places.streetAt(app, here.latitude, here.longitude)
+    val answer =
+        JSONObject()
+            .put("result", "guiding")
+            .put("destination", place)
+            .put("total_metres", totalMetres)
+            .put("total_minutes", totalMinutes)
+            .put("steps", first)
+    if (from.isNotEmpty()) answer.put("from_street", from)
+    return answer.put(
+        "note",
+        "Say this now, without being asked: the street they are starting from, how long it " +
+            "takes and how far it is, and then read the whole route step by step, slowly, " +
+            "in their language, so they know what is coming. Then go quiet. The phone sends " +
+            "an [AUTO] message shortly before each turn and again at the turn; pass those " +
+            "on, short and clear. Warn about crossings, kerbs and obstacles you see on the " +
+            "camera. Say that the route comes from a map, so it can be wrong, and that it " +
+            "does not know about roadworks.",
+    )
   }
 
   @Synchronized
