@@ -368,6 +368,13 @@ object Engine {
     prefs().edit().putBoolean("glasses_mic", value).apply()
   }
 
+  /** A line already written in the user's language, such as a turn on the route. */
+  fun routeAlert(text: String) {
+    if (text.isBlank()) return
+    log("Ruta: " + text)
+    live?.sayExact(text)
+  }
+
   /** Called by the trip watcher when the phone gets close to the destination. */
   fun tripAlert(text: String) {
     log("Trip: $text")
