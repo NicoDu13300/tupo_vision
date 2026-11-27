@@ -220,7 +220,7 @@ class GeminiLive(
     if (fullSetup && toolHandler != null) {
       setup.put(
           "tools",
-          JSONArray().put(JSONObject().put("functionDeclarations", Notes.declarations)),
+          JSONArray().put(JSONObject().put("functionDeclarations", Tools.declarations)),
       )
     }
     return JSONObject().put("setup", setup).toString()
@@ -428,6 +428,24 @@ class GeminiLive(
   }
 
   // ---- camera up ----
+
+  /** Asks the model to tell the user something right now. */
+  fun say(text: String) {
+    if (!ready) return
+    val message =
+        JSONObject()
+            .put(
+                "realtimeInput",
+                JSONObject()
+                    .put(
+                        "text",
+                        "[AUTO] Tell the user right now, in one or two short sentences and in " +
+                            "their language: " + text,
+                    ),
+            )
+            .toString()
+    socket?.send(message)
+  }
 
   private fun guideLoop() {
     while (!stopped) {
