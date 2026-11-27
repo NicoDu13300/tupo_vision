@@ -87,6 +87,14 @@ object Places {
                         "buses, trams, trains or which stop to take, and after transit_to.",
                 )
             )
+            .put(
+                fn(
+                    "where_am_i",
+                    "Where the user is right now: street, number and town, how accurate the " +
+                        "position is, and how far each home is. Call it whenever they ask " +
+                        "where they are, what street this is, or how far they are from home.",
+                )
+            )
 
   private fun prefs(context: Context) =
       context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -213,6 +221,65 @@ object Places {
 
   private fun error(message: String) = JSONObject().put("error", message)
 
+  @Suppress("DEPRECATION")
+  private fun addressAt(context: Context, lat: Double, lon: Double): android.location.Address? {
+    if (!Geocoder.isPresent()) return null
+    return runCatching {
+          Geocoder(context.applicationContext, Locale.getDefault()).getFromLocation(lat, lon, 1)
+        }
+        .getOrNull()
+        ?.firstOrNull()
+  }
+
+  /** The street the phone is on right now, or an empty string. */
+  fun streetAt(context: Context, lat: Double, lon: Double): String {
+    val match = addressAt(context, lat, lon) ?: return ""
+    val street = match.thoroughfare ?: return ""
+    val number = match.subThoroughfare
+    return if (number.isNullOrBlank()) street else "$street $number"
+  }
+
+  private fun whereAmI(context: Context): JSONObject {
+    val spot =
+        here(context)
+            ?: return error(
+                "the phone has no location yet; wait a few seconds outside or near a window")
+    val result = JSONObject()
+    val match = addressAt(context, spot.latitude, spot.longitude)
+    if (match != null) {
+      val street = match.thoroughfare
+      val number = match.subThoroughfare
+      if (!street.isNullOrBlank()) {
+        result.put("street", if (number.isNullOrBlank()) street else "$street $number")
+      }
+      match.locality?.let { result.put("town", it) }
+      match.getAddressLine(0)?.let { result.put("address", it) }
+    }
+    result.put("accuracy_metres", spot.accuracy.toInt())
+    result.put("fix_age_seconds", ((System.currentTimeMillis() - spot.time) / 1000).toInt())
+    val homes = JSONArray()
+    load(context)
+        .filter { it.home }
+        .forEach { home ->
+          val metres = distance(spot, home).toInt()
+          homes.put(
+              JSONObject()
+                  .put("name", home.name)
+                  .put("metres", metres)
+                  .put("walking_minutes", (metres * 1.3 / 75).toInt().coerceAtLeast(1)),
+          )
+        }
+    result.put("homes", homes)
+    return result.put(
+        "note",
+        "Say the street and the number if there is one, then the town, then how far the " +
+            "nearest home is and how long it would take on foot. Then offer the ways to get " +
+            "there: on foot with walk_to, or by public transport with transit_to. If " +
+            "accuracy_metres is large or fix_age_seconds is over 60, say the position may be " +
+            "off by some metres.",
+    )
+  }
+
   /** Returns null when the tool name is not one of ours. */
   fun handle(context: Context, name: String, args: JSONObject): JSONObject? =
       when (name) {
@@ -220,6 +287,7 @@ object Places {
         "walk_to" -> walkTo(context, args.optString("place"))
         "transit_to" -> transitTo(context, args.optString("place"))
         "save_place" -> savePlace(context, args.optString("name"), args.optString("address"))
+        "where_am_i" -> whereAmI(context)
         "nearby_stops" -> {
           val spot = here(context)
           if (spot == null) error("the phone has no location yet; wait a moment and try again")
