@@ -193,7 +193,7 @@ private fun Screen(
       Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Text(error, color = Warning)
-          TextButton(onClick = { Engine.clearError() }) { Text("Dismiss") }
+          TextButton(onClick = { Engine.clearError() }) { Text("Cerrar") }
         }
       }
     }
@@ -211,55 +211,55 @@ private fun Screen(
 private fun ConversationSection(state: UiState, onStart: () -> Unit) {
   val assistantReady = if (state.liveMode) state.geminiKeySet else state.signedIn
   val ready = assistantReady && (state.phoneCamera || state.registered) && state.permissionsGranted
-  Section("Conversation") {
+  Section("Conversación") {
     Button(
         onClick = { if (state.running) Engine.stop() else onStart() },
         enabled = state.running || ready,
         modifier = Modifier.fillMaxWidth().height(56.dp),
     ) {
-      Text(if (state.running) "Stop" else "Start conversation")
+      Text(if (state.running) "Parar" else "Empezar conversación")
     }
     if (!ready && !state.running) {
       Text(
-          "Finish the steps below first: permissions, linking the glasses, and " +
-              if (state.liveMode) "a Gemini API key." else "ChatGPT sign-in.",
+          "Completa antes los pasos de abajo: permisos, vincular las gafas y " +
+              if (state.liveMode) "una clave de Gemini." else "entrar en ChatGPT.",
           style = MaterialTheme.typography.bodySmall,
       )
     }
     Text(state.phase.label, style = MaterialTheme.typography.titleMedium, color = Accent)
     if (state.partial.isNotEmpty()) Text("… ${state.partial}")
-    if (state.question.isNotEmpty()) Text("You: ${state.question}")
+    if (state.question.isNotEmpty()) Text("Tú: ${state.question}")
     if (state.answer.isNotEmpty()) {
       Text((if (state.liveMode) "Gemini: " else "GPT: ") + state.answer)
     }
     val latency = state.latencyMs
     if (latency != null) {
       Text(
-          "Time to first sound: %.1f s".format(latency / 1000.0),
+          "Tiempo hasta el primer sonido: %.1f s".format(latency / 1000.0),
           style = MaterialTheme.typography.bodySmall,
       )
     }
     val frame = state.frame
     if (frame != null) {
       Text(
-          if (state.liveMode) "What the model sees now:" else "Frame sent with the question:",
+          if (state.liveMode) "Lo que ve ahora mismo:" else "Imagen enviada con la pregunta:",
           style = MaterialTheme.typography.bodySmall,
       )
       Image(
           bitmap = frame.asImageBitmap(),
-          contentDescription = "Frame from the glasses camera",
+          contentDescription = "Imagen de la cámara de las gafas",
           modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
           contentScale = ContentScale.Fit,
       )
     }
     if (state.running) {
       Text(
-          "Session: ${state.sessionState} · stream: ${state.streamState} · " +
-              "frame: ${state.frameInfo}",
+          "Sesión: ${state.sessionState} · vídeo: ${state.streamState} · " +
+              "imagen: ${state.frameInfo}",
           style = MaterialTheme.typography.bodySmall,
       )
       Text(
-          "One tap on the temple of the glasses pauses, a second tap resumes.",
+          "Un toque en la patilla de las gafas pausa; otro toque continúa.",
           style = MaterialTheme.typography.bodySmall,
       )
     }
@@ -274,30 +274,31 @@ private fun GlassesSection(
     onRegister: () -> Unit,
     onUnregister: () -> Unit,
 ) {
-  Section("1. Glasses") {
-    StatusLine(state.permissionsGranted, "Permissions: Bluetooth and microphone")
+  Section("1. Gafas") {
+    StatusLine(state.permissionsGranted, "Permisos: Bluetooth y micrófono")
     if (!state.permissionsGranted) {
-      OutlinedButton(onClick = onGrantPermissions) { Text("Grant permissions") }
+      OutlinedButton(onClick = onGrantPermissions) { Text("Dar permisos") }
     }
-    StatusLine(state.metaInstalled, "Meta AI app installed")
+    StatusLine(state.metaInstalled, "App Meta AI instalada")
     if (!state.metaInstalled) {
-      OutlinedButton(onClick = onInstallMetaAi) { Text("Open Meta AI in Google Play") }
+      OutlinedButton(onClick = onInstallMetaAi) { Text("Abrir Meta AI en Google Play") }
     }
     Text(
-        "Turn on Developer Mode in Meta AI first, with the glasses on and connected: " +
-            "Settings → App info, tap App version five times, switch Developer Mode on, " +
-            "Enable. On the same screen tap Install next to Device Access Toolkit if it is " +
-            "not installed. If Meta AI says “Error while opening link”, Developer Mode is " +
-            "off: switch it off and on again, restart Meta AI and link once more.",
+        "Activa antes el Modo desarrollador en Meta AI, con las gafas puestas y " +
+            "conectadas: Ajustes → Información de la app, toca cinco veces la versión, " +
+            "activa el Modo desarrollador y pulsa Activar. En esa misma pantalla pulsa " +
+            "Instalar junto a Device Access Toolkit si no lo está. Si Meta AI dice que hay " +
+            "un error al abrir el enlace, el Modo desarrollador está apagado: apágalo y " +
+            "enciéndelo otra vez, reinicia Meta AI y vuelve a vincular.",
         style = MaterialTheme.typography.bodySmall,
     )
-    StatusLine(state.registered, "App linked to the glasses (${state.registration})")
+    StatusLine(state.registered, "App vinculada a las gafas (${state.registration})")
     if (state.registered) {
-      StatusLine(state.hasActiveDevice, "Glasses connected (devices: ${state.deviceCount})")
-      TextButton(onClick = onUnregister) { Text("Unlink") }
+      StatusLine(state.hasActiveDevice, "Gafas conectadas (dispositivos: ${state.deviceCount})")
+      TextButton(onClick = onUnregister) { Text("Desvincular") }
     } else {
       OutlinedButton(onClick = onRegister, enabled = state.permissionsGranted) {
-        Text("Link glasses through Meta AI")
+        Text("Vincular gafas con Meta AI")
       }
     }
   }
@@ -305,26 +306,26 @@ private fun GlassesSection(
 
 @Composable
 private fun AssistantSection(state: UiState) {
-  Section("2. Assistant") {
+  Section("2. Asistente") {
     SettingSwitch(
-        title = "Live voice (Gemini Live)",
+        title = "Voz en directo (Gemini Live)",
         subtitle =
-            "The model hears and speaks by itself, you can interrupt it, and it sees the " +
-                "camera all the time. Needs a Gemini API key. Off: GPT on your ChatGPT plan.",
+            "Escucha y habla por sí solo, puedes interrumpirle y ve la cámara todo el " +
+                "rato. Necesita una clave de Gemini. Apagado: GPT con tu plan de ChatGPT.",
         checked = state.liveMode,
         enabled = !state.running,
         onChange = { Engine.setLiveMode(it) },
     )
     if (state.liveMode) {
-      StatusLine(state.geminiKeySet, "Gemini API key saved on this phone")
+      StatusLine(state.geminiKeySet, "Clave de Gemini guardada en este móvil")
       if (state.geminiKeySet) {
-        TextButton(onClick = { Engine.clearGeminiKey() }) { Text("Delete key") }
+        TextButton(onClick = { Engine.clearGeminiKey() }) { Text("Borrar clave") }
       } else {
         var draft by remember { mutableStateOf("") }
         OutlinedTextField(
             value = draft,
             onValueChange = { draft = it },
-            label = { Text("Key from aistudio.google.com") },
+            label = { Text("Clave de aistudio.google.com") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             // A password field keeps the key out of keyboard suggestions and learning.
@@ -338,10 +339,10 @@ private fun AssistantSection(state: UiState) {
             },
             enabled = draft.isNotBlank(),
         ) {
-          Text("Save key")
+          Text("Guardar clave")
         }
         Text(
-            "The key is stored encrypted on this phone only and is sent only to Google.",
+            "La clave se guarda cifrada solo en este móvil y solo se envía a Google.",
             style = MaterialTheme.typography.bodySmall,
         )
       }
@@ -352,11 +353,11 @@ private fun AssistantSection(state: UiState) {
 @Composable
 private fun ChatGptSection(state: UiState, onSignIn: () -> Unit) {
   Section("ChatGPT") {
-    StatusLine(state.signedIn, "ChatGPT plan connected")
+    StatusLine(state.signedIn, "Plan de ChatGPT conectado")
     if (state.signedIn) {
       var expanded by remember { mutableStateOf(false) }
       Box {
-        OutlinedButton(onClick = { expanded = true }) { Text("Model: ${state.model}") }
+        OutlinedButton(onClick = { expanded = true }) { Text("Modelo: ${state.model}") }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
           state.models.forEach { id ->
             DropdownMenuItem(
@@ -370,20 +371,20 @@ private fun ChatGptSection(state: UiState, onSignIn: () -> Unit) {
         }
       }
       Text(
-          "Requests count against your plan limits. Usage per app: chatgpt.com/settings/usage",
+          "Las peticiones cuentan en los límites de tu plan. Uso por app: chatgpt.com/settings/usage",
           style = MaterialTheme.typography.bodySmall,
       )
-      TextButton(onClick = { Engine.signOut() }) { Text("Sign out") }
+      TextButton(onClick = { Engine.signOut() }) { Text("Cerrar sesión") }
     } else {
-      Button(onClick = onSignIn) { Text("Continue with ChatGPT") }
+      Button(onClick = onSignIn) { Text("Continuar con ChatGPT") }
       if (state.loginInProgress) {
         Text(
-            "Waiting for the sign-in in the browser. If the tab was closed, tap the button again.",
+            "Esperando a que entres en el navegador. Si cerraste la pestaña, pulsa otra vez.",
             style = MaterialTheme.typography.bodySmall,
         )
       }
       Text(
-          "Needs a Go, Plus or Pro plan. On the sign-in screen, allow the app to use your plan.",
+          "Necesita un plan Go, Plus o Pro. En la pantalla de acceso, permite que la app use tu plan.",
           style = MaterialTheme.typography.bodySmall,
       )
     }
@@ -392,81 +393,83 @@ private fun ChatGptSection(state: UiState, onSignIn: () -> Unit) {
 
 @Composable
 private fun SettingsSection(state: UiState, onNotificationAccess: () -> Unit) {
-  Section("Settings") {
+  Section("Ajustes") {
     Text(
-        "Change these while the conversation is stopped; they apply from the next start.",
+        "Cámbialos con la conversación parada; se aplican al empezar la siguiente.",
         style = MaterialTheme.typography.bodySmall,
     )
     SettingSwitch(
-        title = "Standby (experimental)",
+        title = "Modo en espera (experimental)",
         subtitle =
-            "Start and stop from the glasses. In Meta AI, assign Tap and hold to Music. " +
-                "When the music app starts while the phone is locked or its screen is off, " +
-                "this app pauses it and toggles the conversation. Music you start with the " +
-                "phone in your hand, or that plays through a car or other headphones, is " +
-                "left alone. Switch on with the glasses on." +
-                if (state.standbyAudio.isNotEmpty()) "\nFollowing: ${state.standbyAudio}" else "",
+            "Empezar y parar desde las gafas. En Meta AI, asigna Mantener pulsado a " +
+                "Música. Cuando la app de música empiece a sonar con el móvil bloqueado o " +
+                "con la pantalla apagada, esta app la para y arranca o detiene la " +
+                "conversación. La música que pongas tú con el móvil en la mano, o que suene " +
+                "en el coche u otros auriculares, se deja en paz. Actívalo con las gafas " +
+                "puestas." +
+                if (state.standbyAudio.isNotEmpty()) "\nSiguiendo a: ${state.standbyAudio}" else "",
         checked = state.standby,
         enabled = true,
         onChange = { Engine.setStandby(it) },
     )
     if (!state.mediaAccess) {
-      OutlinedButton(onClick = onNotificationAccess) { Text("Grant notification access") }
+      OutlinedButton(onClick = onNotificationAccess) { Text("Dar acceso a notificaciones") }
       Text(
-          "Android only lets an app see which music app is playing with this access. Tupo " +
-              "Vision reads no notifications. If the switch there is greyed out, open " +
-              "Android Settings → Apps → Tupo Vision → ⋮ → Allow restricted settings first.",
+          "Android solo deja ver qué app de música está sonando con este acceso. Tupo " +
+              "Vision no lee ninguna notificación. Si el interruptor aparece en gris, abre " +
+              "Ajustes de Android → Apps → Tupo Vision → ⋮ → Permitir ajustes restringidos.",
           style = MaterialTheme.typography.bodySmall,
       )
     }
     OutlinedTextField(
         value = state.triggerPackage,
         onValueChange = { Engine.setTriggerPackage(it.trim()) },
-        label = { Text("Standby music app (package)") },
-        supportingText = { Text("Spotify is com.spotify.music. Change with standby off.") },
+        label = { Text("App de música del modo en espera (paquete)") },
+        supportingText = { Text("Spotify es com.spotify.music. Cámbialo con el modo en espera apagado.") },
         singleLine = true,
         enabled = !state.standby,
         modifier = Modifier.fillMaxWidth(),
     )
     SettingSwitch(
-        title = "Glasses microphone",
-        subtitle = "Turn off if the glasses hear worse than the phone. The phone listens then.",
+        title = "Micrófono de las gafas",
+        subtitle = "Apágalo si las gafas oyen peor que el móvil. Entonces escucha el móvil.",
         checked = state.glassesMic,
         enabled = !state.running,
         onChange = { Engine.setGlassesMic(it) },
     )
     SettingSwitch(
-        title = "Interrupt by voice",
+        title = "Interrumpir con la voz",
         subtitle =
-            "Live voice only. Turn off if the model cuts itself off: " +
-                "it then stops listening while it speaks.",
+            "Solo con voz en directo. Apágalo si se corta a sí mismo: " +
+                "entonces deja de escuchar mientras habla.",
         checked = state.bargeIn,
         enabled = !state.running,
         onChange = { Engine.setBargeIn(it) },
     )
     SettingSwitch(
-        title = "Guide mode",
+        title = "Modo guía",
         subtitle =
-            "Gemini live voice only. It speaks up by itself when something new and important " +
-                "appears, such as a crossing, steps, an obstacle or a board with text, and stays " +
-                "quiet otherwise. It can miss things or be late: never rely on it alone.",
+            "Solo con voz en directo. Habla por sí solo cuando aparece algo nuevo e " +
+                "importante, como un paso de peatones, escalones, un obstáculo o un cartel " +
+                "con texto, y calla el resto del tiempo. Puede fallar o llegar tarde: no te " +
+                "fíes solo de él.",
         checked = state.guideMode,
         enabled = !state.running,
         onChange = { Engine.setGuideMode(it) },
     )
     SettingSwitch(
-        title = "Use the phone camera instead of the glasses camera",
+        title = "Usar la cámara del móvil en vez de la de las gafas",
         subtitle =
-            "Use this when the glasses link fails. Wear the phone on your chest with the " +
-                "camera facing forward and keep the app open with the screen on. The glasses " +
-                "can still be the microphone and speaker.",
+            "Úsalo si falla la conexión con las gafas. Lleva el móvil en el pecho con la " +
+                "cámara hacia delante y deja la app abierta con la pantalla encendida. Las " +
+                "gafas pueden seguir siendo el micrófono y el altavoz.",
         checked = state.phoneCamera,
         enabled = !state.running,
         onChange = { Engine.setPhoneCamera(it) },
     )
     SettingSwitch(
-        title = "Photo instead of video frame",
-        subtitle = "ChatGPT mode only. Sharper for small text, but slower.",
+        title = "Foto en vez de imagen de vídeo",
+        subtitle = "Solo en modo ChatGPT. Más nítido para la letra pequeña, pero más lento.",
         checked = state.photoMode,
         enabled = !state.running,
         onChange = { Engine.setPhotoMode(it) },
@@ -474,9 +477,9 @@ private fun SettingsSection(state: UiState, onNotificationAccess: () -> Unit) {
     OutlinedTextField(
         value = state.language,
         onValueChange = { Engine.setLanguage(it.trim()) },
-        label = { Text("Speech language") },
+        label = { Text("Idioma de la voz") },
         supportingText = {
-          Text("ChatGPT mode only: language tag for recognition and voice, e.g. en-US, ru-RU.")
+          Text("Solo en modo ChatGPT: código de idioma para reconocer y hablar, p. ej. es-ES, nl-NL.")
         },
         singleLine = true,
         enabled = !state.running,
@@ -485,8 +488,8 @@ private fun SettingsSection(state: UiState, onNotificationAccess: () -> Unit) {
     OutlinedTextField(
         value = state.wakeWord,
         onValueChange = { Engine.setWakeWord(it) },
-        label = { Text("Wake word (optional)") },
-        supportingText = { Text("ChatGPT mode only: answer only phrases that contain this word.") },
+        label = { Text("Palabra de activación (opcional)") },
+        supportingText = { Text("Solo en modo ChatGPT: responder solo a frases que lleven esta palabra.") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -495,8 +498,8 @@ private fun SettingsSection(state: UiState, onNotificationAccess: () -> Unit) {
 
 @Composable
 private fun LogSection(state: UiState, onCopyLog: () -> Unit) {
-  Section("Log") {
-    TextButton(onClick = onCopyLog) { Text("Copy log") }
+  Section("Registro") {
+    TextButton(onClick = onCopyLog) { Text("Copiar registro") }
     Text(
         state.log.takeLast(60).joinToString("\n"),
         fontFamily = FontFamily.Monospace,
