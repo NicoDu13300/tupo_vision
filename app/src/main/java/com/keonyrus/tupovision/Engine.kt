@@ -754,6 +754,8 @@ object Engine {
     sessionJobs.clear()
     PhoneCamera.stop()
     TripGuard.stop()
+    WalkGuide.stop()
+    Places.unwatch(app)
     runCatching { camera?.stop() }
     runCatching { session?.stop() }
     camera = null
