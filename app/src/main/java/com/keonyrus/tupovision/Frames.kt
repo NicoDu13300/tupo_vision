@@ -35,7 +35,17 @@ object Frames {
   var info: String = "no frames yet"
     private set
 
+  /** A JPEG from the phone camera; when present it is what the model sees. */
+  @Volatile private var external: ByteArray? = null
+
+  fun offerJpeg(bytes: ByteArray) {
+    external = bytes
+    count += 1
+    info = "phone camera, ${bytes.size} bytes"
+  }
+
   fun reset() {
+    external = null
     synchronized(lock) {
       length = 0
       width = 0
@@ -73,6 +83,7 @@ object Frames {
    * YUV 4:2:0 this code understands (then the caller falls back to a photo).
    */
   fun latestJpeg(quality: Int = JPEG_QUALITY): ByteArray? {
+    external?.let { return it }
     var copy: ByteArray? = null
     var w = 0
     var h = 0
