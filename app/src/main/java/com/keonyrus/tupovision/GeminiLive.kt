@@ -95,6 +95,8 @@ class GeminiLive(
       OkHttpClient.Builder()
           .connectTimeout(15, TimeUnit.SECONDS)
           .readTimeout(0, TimeUnit.MILLISECONDS)
+          // A heartbeat, so a connection that died silently is noticed and rebuilt.
+          .pingInterval(15, TimeUnit.SECONDS)
           .build()
     }
   }
