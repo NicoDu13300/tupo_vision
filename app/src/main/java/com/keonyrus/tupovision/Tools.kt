@@ -39,6 +39,26 @@ object Tools {
       )
       all.put(
           JSONObject()
+              .put("name", "guide_mode_on")
+              .put(
+                  "description",
+                  "Turns guide mode on, so from then on you speak up by yourself about what " +
+                      "you see. Call it when the user asks for guide mode, or asks you to " +
+                      "warn them about what is around them.",
+              ),
+      )
+      all.put(
+          JSONObject()
+              .put("name", "guide_mode_off")
+              .put(
+                  "description",
+                  "Turns guide mode off, so you only speak when spoken to. Call it as soon " +
+                      "as the user asks you to stop commenting, to be quiet, to stop warning " +
+                      "them, or says stop while guide mode is on.",
+              ),
+      )
+      all.put(
+          JSONObject()
               .put("name", "cancel_destination")
               .put("description", "Stops watching the trip, for example when the user got off."),
       )
@@ -71,6 +91,16 @@ object Tools {
         "set_destination" ->
             TripGuard.start(context, args.optString("place")) { Engine.tripAlert(it) }
         "cancel_destination" -> TripGuard.stop()
+        "guide_mode_on" -> {
+          Engine.setGuideMode(true)
+          JSONObject().put("result", "guide mode is on").put("note", "Say it is on.")
+        }
+        "guide_mode_off" -> {
+          Engine.setGuideMode(false)
+          JSONObject()
+              .put("result", "guide mode is off")
+              .put("note", "Say it is off and that you will only speak when asked.")
+        }
         "open_directions" ->
             openDirections(context, args.optString("place"), args.optString("mode"))
         else -> Places.handle(context, name, args) ?: Notes.handle(context, name, args)
