@@ -496,6 +496,24 @@ class GeminiLive(
     socket?.send(message)
   }
 
+  /** Says a line that is already written in the user's language, such as a turn. */
+  fun sayExact(text: String) {
+    if (!ready) return
+    val message =
+        JSONObject()
+            .put(
+                "realtimeInput",
+                JSONObject()
+                    .put(
+                        "text",
+                        "[AUTO] Say this to the user right now, word for word, adding " +
+                            "nothing and leaving nothing out: " + text,
+                    ),
+            )
+            .toString()
+    socket?.send(message)
+  }
+
   /** Turns guide mode on with a wait between looks, or off with zero. */
   fun setGuideInterval(ms: Long) {
     guideInterval = ms
