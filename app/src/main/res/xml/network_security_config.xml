@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Everything stays encrypted except the open Dutch transport feed, which is only served over
+  plain HTTP. It carries bus and tram times, nothing about the user.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">ovapi.nl</domain>
+    </domain-config>
+</network-security-config>
