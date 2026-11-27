@@ -45,6 +45,8 @@ class GeminiLive(
     private val frameSource: () -> ByteArray?,
     /** Every this many ms the model is asked to speak up about anything new; 0 turns it off. */
     private val guideIntervalMs: Long = 0L,
+    /** Runs a tool the model asks for (the notebook); null turns tools off. */
+    private val toolHandler: ((String, JSONObject) -> JSONObject)? = null,
     private val events: Events,
 ) {
   interface Events {
@@ -215,6 +217,12 @@ class GeminiLive(
               if (resumeHandle != null) JSONObject().put("handle", resumeHandle) else JSONObject(),
           )
     }
+    if (fullSetup && toolHandler != null) {
+      setup.put(
+          "tools",
+          JSONArray().put(JSONObject().put("functionDeclarations", Notes.declarations)),
+      )
+    }
     return JSONObject().put("setup", setup).toString()
   }
 
@@ -240,6 +248,31 @@ class GeminiLive(
       val said = content.optJSONObject("outputTranscription")?.optString("text")
       if (!said.isNullOrEmpty()) events.onModelText(said)
       if (content.optBoolean("turnComplete")) events.onTurnComplete()
+    }
+    val calls = message.optJSONObject("toolCall")?.optJSONArray("functionCalls")
+    if (calls != null && toolHandler != null) {
+      val responses = JSONArray()
+      for (i in 0 until calls.length()) {
+        val call = calls.optJSONObject(i) ?: continue
+        val name = call.optString("name")
+        val result =
+            try {
+              toolHandler.invoke(name, call.optJSONObject("args") ?: JSONObject())
+            } catch (e: Exception) {
+              JSONObject().put("error", e.message ?: "failed")
+            }
+        responses.put(
+            JSONObject()
+                .put("id", call.optString("id"))
+                .put("name", name)
+                .put("response", result),
+        )
+      }
+      val reply =
+          JSONObject()
+              .put("toolResponse", JSONObject().put("functionResponses", responses))
+              .toString()
+      socket?.send(reply)
     }
     val resumption = message.optJSONObject("sessionResumptionUpdate")
     if (resumption != null) {
