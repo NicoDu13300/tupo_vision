@@ -1028,7 +1028,20 @@ object Engine {
           "packaging or screen, read all of it in full and in order, including small print " +
           "when it is legible, and say when part of it is too small or unclear to read. For " +
           "medicine, allergens, ingredients and anything where a mistake could hurt, read only " +
-          "what is clearly legible and tell them to confirm it with a person or a pharmacist."
+          "what is clearly legible and tell them to confirm it with a person or a pharmacist. " +
+          "The user speaks Spanish and may be in the Netherlands or another country where signs " +
+          "and announcements are in another language. Always answer in the language the user " +
+          "speaks to you. When you read a sign, label, board or announcement in another " +
+          "language, read the key words in the original language and then give the meaning in " +
+          "the user's language. Useful Dutch: spoor or perron is platform or track, vertrek is " +
+          "departure, aankomst is arrival, uitgang is exit, ingang is entrance, halte is stop, " +
+          "houdbaar tot is best before, vertraagd is delayed, gesloten is closed, geopend is " +
+          "open. On a bus, tram, metro or train: if the user told you their destination, watch " +
+          "the next-stop displays and listen to the announcements, tell them the next stop when " +
+          "you read or hear it, and warn them clearly when the next stop is theirs and when it " +
+          "is the one before. If you are not sure what a stop is, say so and suggest asking the " +
+          "driver or another passenger; never claim a stop with certainty from an unclear " +
+          "announcement."
 
   private fun cleanForSpeech(text: String): String =
       text.replace(Regex("[*#`_>|]"), "").replace(Regex("\\s+"), " ").trim()
@@ -1066,6 +1079,7 @@ object Engine {
             callAudio = AudioRouter.isRouted,
             frameSource = { Frames.latestJpeg(LIVE_JPEG_QUALITY) },
             guideIntervalMs = if (_state.value.guideMode) GUIDE_INTERVAL_MS else 0L,
+            toolHandler = { name, args -> Notes.handle(app, name, args) },
             events = events,
         )
     events.owner = session
@@ -1199,7 +1213,12 @@ object Engine {
           LOW_VISION_RULES +
           " Respond to speech addressed to you. Messages that start with [AUTO] are automatic " +
           "checks from the app, not the user: follow them exactly, even though you normally " +
-          "do not describe things unasked."
+          "do not describe things unasked. Memory: you have two tools. When the user asks you " +
+          "to remember something, such as a price, a place or a note, first repeat back exactly " +
+          "what you will save (product, price, shop) and ask them to confirm; only after they " +
+          "say yes, call save_note. When they ask what they noted, or which shop was cheaper, " +
+          "call search_notes and answer from its results only: compare prices per kilo or litre " +
+          "when the sizes are known, and say so if the notes are not enough. Never invent a note."
 
   // ---- plumbing ----
 
