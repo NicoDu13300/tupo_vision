@@ -14,6 +14,8 @@ object Tools {
   val declarations: JSONArray
     get() {
       val all = Notes.declarations
+      val extra = Places.declarations
+      for (i in 0 until extra.length()) all.put(extra.getJSONObject(i))
       all.put(
           JSONObject()
               .put("name", "set_destination")
@@ -71,7 +73,7 @@ object Tools {
         "cancel_destination" -> TripGuard.stop()
         "open_directions" ->
             openDirections(context, args.optString("place"), args.optString("mode"))
-        else -> Notes.handle(context, name, args)
+        else -> Places.handle(context, name, args) ?: Notes.handle(context, name, args)
       }
 
   private fun openDirections(context: Context, place: String, mode: String): JSONObject {
