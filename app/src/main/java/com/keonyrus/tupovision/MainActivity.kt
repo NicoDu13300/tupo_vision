@@ -72,11 +72,9 @@ class MainActivity : ComponentActivity() {
   private val androidPermissions =
       registerForActivityResult(RequestMultiplePermissions()) { Engine.refreshEnvironment() }
 
-  private val cameraPermission =
-      registerForActivityResult(
-          androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-      ) { ok ->
-        if (ok) Engine.start(::requestWearablesPermission) else Engine.log("Camera permission denied")
+  private val startPermissions =
+      registerForActivityResult(RequestMultiplePermissions()) { _ ->
+        Engine.start(::requestWearablesPermission)
       }
 
   // Camera access on the glasses is granted in the Meta AI app, which this launcher opens.
@@ -113,12 +111,18 @@ class MainActivity : ComponentActivity() {
               onUnregister = { Engine.unregister(this) },
               onSignIn = { Engine.signIn(this) },
               onStart = {
-                if (Engine.state.value.phoneCamera &&
-                    checkSelfPermission(Manifest.permission.CAMERA) !=
-                        android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                  cameraPermission.launch(Manifest.permission.CAMERA)
-                } else {
+                val wanted = ArrayList<String>()
+                if (Engine.state.value.phoneCamera) wanted.add(Manifest.permission.CAMERA)
+                wanted.add(Manifest.permission.ACCESS_FINE_LOCATION)
+                wanted.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                val missing =
+                    wanted.filter {
+                      checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    }
+                if (missing.isEmpty()) {
                   Engine.start(::requestWearablesPermission)
+                } else {
+                  startPermissions.launch(missing.toTypedArray())
                 }
               },
               onCopyLog = ::copyLog,
