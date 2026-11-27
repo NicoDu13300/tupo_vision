@@ -1137,7 +1137,12 @@ object Engine {
             callAudio = AudioRouter.isRouted,
             frameSource = { Frames.latestJpeg(LIVE_JPEG_QUALITY) },
             guideIntervalMs = if (_state.value.guideMode) GUIDE_INTERVAL_MS else 0L,
-            toolHandler = { name, args -> Tools.handle(app, name, args) },
+            toolHandler = { name, args ->
+              log("Herramienta: $name $args")
+              val answer = Tools.handle(app, name, args)
+              log("Respuesta: ${answer.toString().take(300)}")
+              answer
+            },
             events = events,
         )
     events.owner = session
@@ -1285,11 +1290,16 @@ object Engine {
           "also watch the stop displays and the announcements. If the place is not found, ask " +
           "for a more exact name. Call cancel_destination when the trip is over. Use " +
           "open_directions only if they ask for directions in Google Maps. " +
-          "Home: when the user says take me home, call go_home, tell them which home is " +
+          "Home: the moment the user says take me home, or says walking or public " +
+          "transport after you asked, call the tool in the same turn, before you speak. " +
+          "Never only talk about it. When they say take me home, call go_home, tell them " +
+          "which home is " +
           "nearest and how far, then ask how they want to go (walking or public transport) " +
           "or recommend the quickest. If walking, call walk_to with place home and speak the " +
           "turns the phone sends. If public transport, call transit_to with place home, then " +
-          "help them find the right stop, line and platform from signs and displays, and say " +
+          "read out the nearby stops it returns, with distance and lines, without being " +
+          "asked, and help them find the right stop, line and platform from signs and " +
+          "displays, and say " +
           "honestly that the minutes until the next ones are only in Google Maps. Use " +
           "save_place when they ask to remember a place. " +
           "Capabilities: if the user asks what you can do or how to use you, explain it in " +
