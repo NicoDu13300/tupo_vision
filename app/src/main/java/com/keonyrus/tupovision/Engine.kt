@@ -86,6 +86,8 @@ data class UiState(
     val photoMode: Boolean = false,
     /** Use the phone camera instead of the glasses camera. */
     val phoneCamera: Boolean = false,
+    /** Gemini Live only: speaks up by itself about new things in front of the user. */
+    val guideMode: Boolean = true,
     val wakeWord: String = "",
     val language: String = "en-US",
     /** True: live voice through Gemini Live. False: ChatGPT plan with on-phone speech. */
@@ -116,7 +118,8 @@ object Engine {
   private const val STREAM_WAIT_MS = 10_000L
   private const val GEMINI_KEY = "gemini_api_key"
   // Lighter than the per-question frame: one of these goes up every second.
-  private const val LIVE_JPEG_QUALITY = 65
+  private const val LIVE_JPEG_QUALITY = 80
+  private const val GUIDE_INTERVAL_MS = 7000L
 
   val REQUIRED_PERMISSIONS: Array<String> =
       arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.RECORD_AUDIO)
@@ -168,6 +171,7 @@ object Engine {
           glassesMic = prefs.getBoolean("glasses_mic", true),
           photoMode = prefs.getBoolean("photo_mode", false),
           phoneCamera = prefs.getBoolean("phone_camera", false),
+          guideMode = prefs.getBoolean("guide_mode", true),
           wakeWord = prefs.getString("wake_word", "") ?: "",
           language = prefs.getString("language", null) ?: Locale.getDefault().toLanguageTag(),
           geminiKeySet = SecureStore.get(app, GEMINI_KEY) != null,
@@ -346,6 +350,11 @@ object Engine {
   fun setGlassesMic(value: Boolean) {
     update { it.copy(glassesMic = value) }
     prefs().edit().putBoolean("glasses_mic", value).apply()
+  }
+
+  fun setGuideMode(value: Boolean) {
+    update { it.copy(guideMode = value) }
+    prefs().edit().putBoolean("guide_mode", value).apply()
   }
 
   fun setPhoneCamera(value: Boolean) {
@@ -1009,7 +1018,17 @@ object Engine {
           "anything safety-critical such as crossing a street, medication doses, stairs, hot " +
           "or sharp things or moving vehicles, say clearly that you may be wrong and that " +
           "they must not rely on you alone. You only see about one picture per second, so you " +
-          "cannot judge the speed of moving things; say so if asked."
+          "cannot judge the speed of moving things; say so if asked. " +
+          "Places that matter most: in a supermarket, say the aisle or section signs first, " +
+          "then read product names, brands, prices, unit prices, offers, weights and expiry " +
+          "dates exactly, and say which shelf and which side each item is on. In a train or " +
+          "bus station, read departure and arrival boards line by line (time, destination, " +
+          "platform or track, delays), platform and exit signs, arrows with their direction, " +
+          "and warn about the platform edge, stairs and escalators. For any sign, label, menu, " +
+          "packaging or screen, read all of it in full and in order, including small print " +
+          "when it is legible, and say when part of it is too small or unclear to read. For " +
+          "medicine, allergens, ingredients and anything where a mistake could hurt, read only " +
+          "what is clearly legible and tell them to confirm it with a person or a pharmacist."
 
   private fun cleanForSpeech(text: String): String =
       text.replace(Regex("[*#`_>|]"), "").replace(Regex("\\s+"), " ").trim()
@@ -1046,6 +1065,7 @@ object Engine {
             inputDevice = AudioRouter.inputDevice(app),
             callAudio = AudioRouter.isRouted,
             frameSource = { Frames.latestJpeg(LIVE_JPEG_QUALITY) },
+            guideIntervalMs = if (_state.value.guideMode) GUIDE_INTERVAL_MS else 0L,
             events = events,
         )
     events.owner = session
@@ -1177,7 +1197,9 @@ object Engine {
           "to be brief. Always answer in the language the user speaks to you. Use the video " +
           "when asked about what is visible, and do not describe it unasked. " +
           LOW_VISION_RULES +
-          " Respond only to speech addressed to you."
+          " Respond to speech addressed to you. Messages that start with [AUTO] are automatic " +
+          "checks from the app, not the user: follow them exactly, even though you normally " +
+          "do not describe things unasked."
 
   // ---- plumbing ----
 
