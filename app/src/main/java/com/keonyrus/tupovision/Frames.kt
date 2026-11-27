@@ -19,7 +19,7 @@ import java.nio.ByteBuffer
 object Frames {
   private const val JPEG_QUALITY = 82
   // Long side sent to the model. Bigger costs tokens and upload time without helping much.
-  private const val MAX_SIDE = 1280
+  private const val MAX_SIDE = 1600
 
   private val lock = Any()
   private var data: ByteArray? = null
