@@ -43,6 +43,8 @@ class GeminiLive(
     private val inputDevice: AudioDeviceInfo?,
     private val callAudio: Boolean,
     private val frameSource: () -> ByteArray?,
+    /** Every this many ms the model is asked to speak up about anything new; 0 turns it off. */
+    private val guideIntervalMs: Long = 0L,
     private val events: Events,
 ) {
   interface Events {
@@ -79,6 +81,13 @@ class GeminiLive(
     // The API takes at most one video frame per second.
     private const val FRAME_INTERVAL_MS = 1000L
     private const val PREVIEW_EVERY = 5
+    private const val GUIDE_NUDGE =
+        "[AUTO] Automatic check, the user did not speak. Look at the newest picture. Only if " +
+            "something NEW and important has appeared since your last message, such as a " +
+            "traffic light or crossing, steps, a curb, an obstacle, a vehicle, a person coming " +
+            "close, an information board, or a sign with text, say it now in one or two short " +
+            "sentences, starting with the most urgent thing. If there is nothing new and " +
+            "important, say nothing at all and make no sound."
 
     private val client: OkHttpClient by lazy {
       OkHttpClient.Builder()
@@ -107,6 +116,7 @@ class GeminiLive(
     threads += thread("gemini-mic") { micLoop() }
     threads += thread("gemini-voice") { voiceLoop() }
     threads += thread("gemini-video") { videoLoop() }
+    if (guideIntervalMs > 0) threads += thread("gemini-guide") { guideLoop() }
   }
 
   /** Safe to call from any thread, more than once. No [Events.onClosed] follows a stop. */
@@ -385,6 +395,16 @@ class GeminiLive(
   }
 
   // ---- camera up ----
+
+  private fun guideLoop() {
+    while (!stopped) {
+      Thread.sleep(guideIntervalMs)
+      if (!ready || speaking || Frames.count == 0L) continue
+      val message =
+          JSONObject().put("realtimeInput", JSONObject().put("text", GUIDE_NUDGE)).toString()
+      socket?.send(message)
+    }
+  }
 
   private fun videoLoop() {
     val head = "{\"realtimeInput\":{\"video\":{\"mimeType\":\"image/jpeg\",\"data\":\""
