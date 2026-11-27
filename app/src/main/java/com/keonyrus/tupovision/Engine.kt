@@ -142,6 +142,10 @@ object Engine {
   private var sessionStarted = false
   private var streaming = false
   private var serviceStarted = false
+  private const val CONNECT_TIMEOUT_MS = 40_000L
+  private var runId = 0
+  private var startedAt = 0L
+  private var retriedOnce = false
 
   // Voice
   private var stt: Stt? = null
@@ -183,6 +187,18 @@ object Engine {
     }
     refreshEnvironment()
     if (_state.value.signedIn) refreshModels()
+    restoreStandby()
+  }
+
+  /** After the system restarted the app, standby picks up where it was left. */
+  private fun restoreStandby() {
+    val saved = prefs()
+    if (!saved.getBoolean("standby", false) || _state.value.standby) return
+    val glasses = saved.getString("standby_audio", null) ?: return
+    if (!MediaWatch.hasAccess(app)) return
+    if (!MediaWatch.start(app, _state.value.triggerPackage.trim(), glasses)) return
+    update { it.copy(standby = true, standbyAudio = glasses) }
+    log("Standby restored after a restart")
   }
 
   /** Re-reads what can change while the app is in the background: installs and permissions. */
@@ -429,6 +445,7 @@ object Engine {
         KeepAliveService.stop(app)
         serviceStarted = false
       }
+      prefs().edit().putBoolean("standby", false).apply()
       log("Standby off")
       return
     }
@@ -455,11 +472,20 @@ object Engine {
       return
     }
     update { it.copy(standby = true, standbyAudio = glasses) }
+    prefs().edit().putBoolean("standby", true).putString("standby_audio", glasses).apply()
     log("Standby on, watching ${_state.value.triggerPackage.trim()} while music goes to $glasses")
   }
 
   /** Called when the standby gesture arrives from the glasses. */
   fun toggleFromGesture() {
+    if (_state.value.running && _state.value.phase == Phase.CONNECTING &&
+        android.os.SystemClock.elapsedRealtime() - startedAt > 8000L) {
+      log("Gesture: the connection was stuck, starting over")
+      MediaWatch.beep(starting = true)
+      shutdown()
+      start(null)
+      return
+    }
     if (_state.value.running) {
       log("Gesture: stopping")
       MediaWatch.beep(starting = false)
@@ -486,6 +512,7 @@ object Engine {
    */
   fun start(requestPermission: (suspend (Permission) -> PermissionStatus)?) {
     if (_state.value.running) return
+    armWatchdog()
     if (_state.value.liveMode && !_state.value.geminiKeySet) {
       fail("Save a Gemini API key first")
       return
@@ -560,6 +587,29 @@ object Engine {
     streaming = true
     update { it.copy(sessionState = "phone camera", streamState = "STREAMING") }
     startVoice()
+  }
+
+  /** If the conversation never gets past connecting, start over instead of hanging. */
+  private fun armWatchdog() {
+    runId += 1
+    val id = runId
+    startedAt = android.os.SystemClock.elapsedRealtime()
+    scope.launch {
+      delay(CONNECT_TIMEOUT_MS)
+      val s = _state.value
+      if (id != runId || !s.running || s.phase != Phase.CONNECTING) return@launch
+      log("Still connecting after ${CONNECT_TIMEOUT_MS / 1000} seconds, starting over")
+      shutdown()
+      if (!retriedOnce) {
+        retriedOnce = true
+        delay(1000L)
+        start(null)
+      } else {
+        retriedOnce = false
+        fail("Could not connect. Try again.")
+        MediaWatch.beep(starting = false)
+      }
+    }
   }
 
   fun stop() {
@@ -676,6 +726,7 @@ object Engine {
   }
 
   private fun shutdown() {
+    runId += 1
     voiceActive = false
     turnJob?.cancel()
     turnJob = null
@@ -1106,6 +1157,7 @@ object Engine {
 
     override fun onReady() = onMain {
       liveDrops = 0
+      retriedOnce = false
       liveTurnDone = true
       log(if (liveAttempt < 2) "Gemini Live connected" else "Gemini Live connected, basic setup")
       update { it.copy(phase = Phase.LISTENING, error = null) }
