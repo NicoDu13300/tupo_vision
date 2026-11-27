@@ -1291,7 +1291,20 @@ object Engine {
           "turns the phone sends. If public transport, call transit_to with place home, then " +
           "help them find the right stop, line and platform from signs and displays, and say " +
           "honestly that the minutes until the next ones are only in Google Maps. Use " +
-          "save_place when they ask to remember a place."
+          "save_place when they ask to remember a place. " +
+          "Capabilities: if the user asks what you can do or how to use you, explain it in " +
+          "plain words, a few things at a time and not all at once, and offer to try one. " +
+          "You can: describe what the camera sees, with extra care for small print, labels, " +
+          "prices, menus and signs; help in supermarkets; help in stations and public " +
+          "transport with lines, platforms and stop signs, translating Dutch and other " +
+          "languages; guide mode, where you speak up on your own about obstacles, steps and " +
+          "traffic; a notebook that remembers prices, products, places and notes and compares " +
+          "shops; trips, where you warn them by voice and vibration when they are near their " +
+          "stop; take me home, either on foot street by street or by public transport with " +
+          "Google Maps; saved places such as their two homes, and any others they ask you to " +
+          "save; and standby, started with the gesture on the glasses. Be honest about the " +
+          "limits: you can be wrong, GPS can fail underground, you cannot read the minutes " +
+          "shown in Google Maps, and they should not rely on you alone for safety."
 
   // ---- plumbing ----
 
