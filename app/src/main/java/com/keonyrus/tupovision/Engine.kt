@@ -84,6 +84,8 @@ data class UiState(
     val models: List<String> = FALLBACK_MODELS,
     val glassesMic: Boolean = true,
     val photoMode: Boolean = false,
+    /** Use the phone camera instead of the glasses camera. */
+    val phoneCamera: Boolean = false,
     val wakeWord: String = "",
     val language: String = "en-US",
     /** True: live voice through Gemini Live. False: ChatGPT plan with on-phone speech. */
@@ -165,6 +167,7 @@ object Engine {
           model = prefs.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL,
           glassesMic = prefs.getBoolean("glasses_mic", true),
           photoMode = prefs.getBoolean("photo_mode", false),
+          phoneCamera = prefs.getBoolean("phone_camera", false),
           wakeWord = prefs.getString("wake_word", "") ?: "",
           language = prefs.getString("language", null) ?: Locale.getDefault().toLanguageTag(),
           geminiKeySet = SecureStore.get(app, GEMINI_KEY) != null,
@@ -345,6 +348,11 @@ object Engine {
     prefs().edit().putBoolean("glasses_mic", value).apply()
   }
 
+  fun setPhoneCamera(value: Boolean) {
+    update { it.copy(phoneCamera = value) }
+    prefs().edit().putBoolean("phone_camera", value).apply()
+  }
+
   fun setPhotoMode(value: Boolean) {
     update { it.copy(photoMode = value) }
     prefs().edit().putBoolean("photo_mode", value).apply()
@@ -471,6 +479,10 @@ object Engine {
       fail("Sign in to ChatGPT first")
       return
     }
+    if (_state.value.phoneCamera) {
+      startPhoneCamera()
+      return
+    }
     if (!wearablesReady) {
       fail("Grant the Bluetooth and microphone permissions first")
       return
@@ -509,6 +521,30 @@ object Engine {
       }
       openSession()
     }
+  }
+
+  /** The picture comes from the phone camera; the glasses are only microphone and speaker. */
+  private fun startPhoneCamera() {
+    if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+      fail("Grant the microphone permission first")
+      return
+    }
+    update { it.copy(running = true, phase = Phase.CONNECTING, error = null) }
+    try {
+      if (!serviceStarted) KeepAliveService.start(app)
+      serviceStarted = true
+    } catch (e: Exception) {
+      log("Could not start background mode: ${e.message}")
+    }
+    PhoneCamera.start(app) { message ->
+      log("Phone camera: $message")
+      fail("Phone camera: $message")
+      shutdown()
+    }
+    sessionStarted = true
+    streaming = true
+    update { it.copy(sessionState = "phone camera", streamState = "STREAMING") }
+    startVoice()
   }
 
   fun stop() {
@@ -640,6 +676,7 @@ object Engine {
     AudioRouter.disable(app)
     sessionJobs.forEach { it.cancel() }
     sessionJobs.clear()
+    PhoneCamera.stop()
     runCatching { camera?.stop() }
     runCatching { session?.stop() }
     camera = null
