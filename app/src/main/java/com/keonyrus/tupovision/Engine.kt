@@ -352,6 +352,12 @@ object Engine {
     prefs().edit().putBoolean("glasses_mic", value).apply()
   }
 
+  /** Called by the trip watcher when the phone gets close to the destination. */
+  fun tripAlert(text: String) {
+    log("Trip: $text")
+    live?.say(text)
+  }
+
   fun setGuideMode(value: Boolean) {
     update { it.copy(guideMode = value) }
     prefs().edit().putBoolean("guide_mode", value).apply()
@@ -686,6 +692,7 @@ object Engine {
     sessionJobs.forEach { it.cancel() }
     sessionJobs.clear()
     PhoneCamera.stop()
+    TripGuard.stop()
     runCatching { camera?.stop() }
     runCatching { session?.stop() }
     camera = null
@@ -1079,7 +1086,7 @@ object Engine {
             callAudio = AudioRouter.isRouted,
             frameSource = { Frames.latestJpeg(LIVE_JPEG_QUALITY) },
             guideIntervalMs = if (_state.value.guideMode) GUIDE_INTERVAL_MS else 0L,
-            toolHandler = { name, args -> Notes.handle(app, name, args) },
+            toolHandler = { name, args -> Tools.handle(app, name, args) },
             events = events,
         )
     events.owner = session
@@ -1218,7 +1225,14 @@ object Engine {
           "what you will save (product, price, shop) and ask them to confirm; only after they " +
           "say yes, call save_note. When they ask what they noted, or which shop was cheaper, " +
           "call search_notes and answer from its results only: compare prices per kilo or litre " +
-          "when the sizes are known, and say so if the notes are not enough. Never invent a note."
+          "when the sizes are known, and say so if the notes are not enough. Never invent a note. " +
+          "Trips: when the user says where they are going, such as a stop, a station or an " +
+          "address, call set_destination with the place and say the address it returns so they " +
+          "can check it is right. The phone then watches the GPS and sends you [AUTO] messages " +
+          "as they get close; tell them clearly and briefly. GPS may not work underground, so " +
+          "also watch the stop displays and the announcements. If the place is not found, ask " +
+          "for a more exact name. Call cancel_destination when the trip is over. Use " +
+          "open_directions only if they ask for directions in Google Maps."
 
   // ---- plumbing ----
 
