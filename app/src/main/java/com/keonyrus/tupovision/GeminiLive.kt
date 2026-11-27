@@ -290,28 +290,35 @@ class GeminiLive(
     }
     val calls = message.optJSONObject("toolCall")?.optJSONArray("functionCalls")
     if (calls != null && toolHandler != null) {
-      val responses = JSONArray()
-      for (i in 0 until calls.length()) {
-        val call = calls.optJSONObject(i) ?: continue
-        val name = call.optString("name")
-        val result =
-            try {
-              toolHandler.invoke(name, call.optJSONObject("args") ?: JSONObject())
-            } catch (e: Exception) {
-              JSONObject().put("error", e.message ?: "failed")
-            }
-        responses.put(
-            JSONObject()
-                .put("id", call.optString("id"))
-                .put("name", name)
-                .put("response", result),
-        )
+      // A tool may look something up on the network. This method runs on the thread that reads
+      // the socket, and the user's voice comes in on that same thread, so the work goes to a
+      // thread of its own or the conversation would go deaf while it waits.
+      thread("gemini-tool") {
+        val responses = JSONArray()
+        for (i in 0 until calls.length()) {
+          val call = calls.optJSONObject(i) ?: continue
+          val name = call.optString("name")
+          val result =
+              try {
+                toolHandler.invoke(name, call.optJSONObject("args") ?: JSONObject())
+              } catch (e: Exception) {
+                JSONObject().put("error", e.message ?: "failed")
+              }
+          responses.put(
+              JSONObject()
+                  .put("id", call.optString("id"))
+                  .put("name", name)
+                  .put("response", result),
+          )
+        }
+        if (!stopped) {
+          val reply =
+              JSONObject()
+                  .put("toolResponse", JSONObject().put("functionResponses", responses))
+                  .toString()
+          socket?.send(reply)
+        }
       }
-      val reply =
-          JSONObject()
-              .put("toolResponse", JSONObject().put("functionResponses", responses))
-              .toString()
-      socket?.send(reply)
     }
     val resumption = message.optJSONObject("sessionResumptionUpdate")
     if (resumption != null) {
