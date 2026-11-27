@@ -44,7 +44,7 @@ class GeminiLive(
     private val callAudio: Boolean,
     private val frameSource: () -> ByteArray?,
     /** Every this many ms the model is asked to speak up about anything new; 0 turns it off. */
-    private val guideIntervalMs: Long = 0L,
+    guideIntervalMs: Long = 0L,
     /** Runs a tool the model asks for (the notebook); null turns tools off. */
     private val toolHandler: ((String, JSONObject) -> JSONObject)? = null,
     private val events: Events,
@@ -118,6 +118,10 @@ class GeminiLive(
   // Bumped on every interruption so the player drops the chunk it is in the middle of.
   @Volatile private var playbackEpoch = 0
 
+  // How long between automatic looks at the camera. Zero means guide mode is off. It can change
+  // while the conversation is running, because the user may ask for it by voice.
+  @Volatile private var guideInterval = guideIntervalMs
+
   private val threads = CopyOnWriteArrayList<Thread>()
 
   fun start() {
@@ -126,7 +130,7 @@ class GeminiLive(
     threads += thread("gemini-mic") { micLoop() }
     threads += thread("gemini-voice") { voiceLoop() }
     threads += thread("gemini-video") { videoLoop() }
-    if (guideIntervalMs > 0) threads += thread("gemini-guide") { guideLoop() }
+    threads += thread("gemini-guide") { guideLoop() }
   }
 
   /** Safe to call from any thread, more than once. No [Events.onClosed] follows a stop. */
@@ -492,10 +496,21 @@ class GeminiLive(
     socket?.send(message)
   }
 
+  /** Turns guide mode on with a wait between looks, or off with zero. */
+  fun setGuideInterval(ms: Long) {
+    guideInterval = ms
+  }
+
   private fun guideLoop() {
     while (!stopped) {
-      Thread.sleep(guideIntervalMs)
-      if (!ready || speaking || Frames.count == 0L) continue
+      val wait = guideInterval
+      if (wait <= 0L) {
+        // Guide mode is off; wake up now and then in case the user turns it on.
+        Thread.sleep(1000L)
+        continue
+      }
+      Thread.sleep(wait)
+      if (!ready || speaking || guideInterval <= 0L || Frames.count == 0L) continue
       val message =
           JSONObject().put("realtimeInput", JSONObject().put("text", GUIDE_NUDGE)).toString()
       socket?.send(message)
