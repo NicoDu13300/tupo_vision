@@ -122,6 +122,8 @@ object MediaWatch {
     glassesRoute = bluetoothRoute(context)
     val sessions = context.getSystemService(MediaSessionManager::class.java)
     val listener = ComponentName(context, MediaWatchService::class.java)
+    // If Android dropped the listener binding, ask it to come back.
+    runCatching { NotificationListenerService.requestRebind(listener) }
     return try {
       sessions.addOnActiveSessionsChangedListener(sessionsListener, listener, handler)
       manager = sessions
@@ -198,7 +200,7 @@ object MediaWatch {
     if (asked) trigger(controller)
   }
 
-  private fun trigger(controller: MediaController) {
+  private fun trigger(controller: MediaController, retry: Boolean = false) {
     val now = SystemClock.elapsedRealtime()
     if (now - lastTriggerAt < DEBOUNCE_MS) return
     if (!phonePutAway()) {
@@ -215,6 +217,11 @@ object MediaWatch {
     val expectedRoute = glassesRoute
     val elsewhere =
         glassesOutput !in outputs || (route != null && expectedRoute != null && route != expectedRoute)
+    if (elsewhere && !retry) {
+      // The glasses may still be reconnecting after waking up; look again in a moment.
+      handler.postDelayed({ trigger(controller, true) }, 1500L)
+      return
+    }
     if (elsewhere) {
       // A car or other headphones: whoever started the music, it was not meant for the glasses.
       if (now - lastIgnoredAt > DEBOUNCE_MS) {
