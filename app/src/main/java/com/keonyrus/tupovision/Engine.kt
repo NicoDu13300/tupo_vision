@@ -1232,7 +1232,14 @@ object Engine {
           "as they get close; tell them clearly and briefly. GPS may not work underground, so " +
           "also watch the stop displays and the announcements. If the place is not found, ask " +
           "for a more exact name. Call cancel_destination when the trip is over. Use " +
-          "open_directions only if they ask for directions in Google Maps."
+          "open_directions only if they ask for directions in Google Maps. " +
+          "Home: when the user says take me home, call go_home, tell them which home is " +
+          "nearest and how far, then ask how they want to go (walking or public transport) " +
+          "or recommend the quickest. If walking, call walk_to with place home and speak the " +
+          "turns the phone sends. If public transport, call transit_to with place home, then " +
+          "help them find the right stop, line and platform from signs and displays, and say " +
+          "honestly that the minutes until the next ones are only in Google Maps. Use " +
+          "save_place when they ask to remember a place."
 
   // ---- plumbing ----
 
