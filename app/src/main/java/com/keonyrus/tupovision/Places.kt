@@ -445,36 +445,35 @@ object Places {
   }
 
   private fun transitTo(context: Context, place: String): JSONObject {
+    val app = context.applicationContext
     val wanted = place.ifBlank { "home" }
-    val spot = resolve(context, wanted) ?: return error("could not find that place; ask for a more exact name")
-    val watch = TripGuard.start(context, spot.address) { Engine.tripAlert(it) }
-    val uri =
-        Uri.parse(
-            "https://www.google.com/maps/dir/?api=1&destination=" +
-                spot.lat +
-                "," +
-                spot.lon +
-                "&travelmode=transit",
-        )
-    val intent =
-        Intent(Intent.ACTION_VIEW, uri)
-            .setPackage("com.google.android.apps.maps")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    val opened = runCatching { context.startActivity(intent) }.isSuccess
+    val spot = resolve(app, wanted) ?: return error("could not find that place; ask for a more exact name")
+    if (!locationOn(app)) {
+      return error("location is switched off on the phone; ask the user to turn it on")
+    }
+    var me = here(app)
+    if (!isFresh(me)) me = awaitFix(app, 8000L)
+    if (me == null) {
+      return error("the phone has not found the user yet; say you are still looking and that it works better outdoors")
+    }
+    val from: Location = me
+    val plan = Journey.plan(from.latitude, from.longitude, spot.lat, spot.lon)
+    val watch = TripGuard.start(app, spot.address) { Engine.tripAlert(it) }
     return JSONObject()
         .put("destination", spot.name)
         .put("address", spot.address)
-        .put("maps_opened", opened)
+        .put("journey", plan)
+        .put("nearby_stops", Transit.nearbyStops(from))
         .put("arrival_alerts", if (watch.has("error")) watch.optString("error") else "on")
-        .put("nearby_stops", here(context)?.let { Transit.nearbyStops(it) } ?: JSONObject())
         .put(
             "note",
-            "Say this now, without waiting to be asked: the destination, and then the nearest " +
-                "stops with their distance and lines from nearby_stops, one by one, slowly. " +
-                "Then ask which one they want. This app cannot read the minutes until the " +
-                "next departure: those are only on the Google Maps screen or on the display " +
-                "at the stop, so say so plainly and offer to read the display with the " +
-                "camera when they get there.",
+            "Say this now, without waiting to be asked: read the best option in journey step " +
+                "by step, slowly. The times in journey come from the timetable. In the " +
+                "Netherlands nearby_stops also carries the real minutes until the next " +
+                "departures at each stop: when a stop there matches the one they must board " +
+                "at, give those minutes instead and say they are live. The phone will warn " +
+                "them by voice and vibration as they get near the destination. Offer to read " +
+                "the display at the stop with the camera when they arrive.",
         )
   }
 
