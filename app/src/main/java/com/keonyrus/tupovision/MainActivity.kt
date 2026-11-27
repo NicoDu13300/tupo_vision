@@ -72,6 +72,13 @@ class MainActivity : ComponentActivity() {
   private val androidPermissions =
       registerForActivityResult(RequestMultiplePermissions()) { Engine.refreshEnvironment() }
 
+  private val cameraPermission =
+      registerForActivityResult(
+          androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+      ) { ok ->
+        if (ok) Engine.start(::requestWearablesPermission) else Engine.log("Camera permission denied")
+      }
+
   // Camera access on the glasses is granted in the Meta AI app, which this launcher opens.
   private val permissionMutex = Mutex()
   private var permissionContinuation: CancellableContinuation<PermissionStatus>? = null
@@ -105,7 +112,15 @@ class MainActivity : ComponentActivity() {
               onRegister = { Engine.register(this) },
               onUnregister = { Engine.unregister(this) },
               onSignIn = { Engine.signIn(this) },
-              onStart = { Engine.start(::requestWearablesPermission) },
+              onStart = {
+                if (Engine.state.value.phoneCamera &&
+                    checkSelfPermission(Manifest.permission.CAMERA) !=
+                        android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                  cameraPermission.launch(Manifest.permission.CAMERA)
+                } else {
+                  Engine.start(::requestWearablesPermission)
+                }
+              },
               onCopyLog = ::copyLog,
               onNotificationAccess = ::openNotificationAccess,
           )
@@ -191,7 +206,7 @@ private fun Screen(
 @Composable
 private fun ConversationSection(state: UiState, onStart: () -> Unit) {
   val assistantReady = if (state.liveMode) state.geminiKeySet else state.signedIn
-  val ready = assistantReady && state.registered && state.permissionsGranted
+  val ready = assistantReady && (state.phoneCamera || state.registered) && state.permissionsGranted
   Section("Conversation") {
     Button(
         onClick = { if (state.running) Engine.stop() else onStart() },
@@ -424,6 +439,16 @@ private fun SettingsSection(state: UiState, onNotificationAccess: () -> Unit) {
         checked = state.bargeIn,
         enabled = !state.running,
         onChange = { Engine.setBargeIn(it) },
+    )
+    SettingSwitch(
+        title = "Use the phone camera instead of the glasses camera",
+        subtitle =
+            "Use this when the glasses link fails. Wear the phone on your chest with the " +
+                "camera facing forward and keep the app open with the screen on. The glasses " +
+                "can still be the microphone and speaker.",
+        checked = state.phoneCamera,
+        enabled = !state.running,
+        onChange = { Engine.setPhoneCamera(it) },
     )
     SettingSwitch(
         title = "Photo instead of video frame",
