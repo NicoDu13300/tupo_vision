@@ -79,6 +79,14 @@ object Places {
                 )
             )
             .put(fn("list_places", "Lists the saved places."))
+            .put(
+                fn(
+                    "nearby_stops",
+                    "Public transport stops near the user right now, with the lines that stop " +
+                        "there when the map knows them. Call it whenever the user asks about " +
+                        "buses, trams, trains or which stop to take, and after transit_to.",
+                )
+            )
 
   private fun prefs(context: Context) =
       context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -212,6 +220,11 @@ object Places {
         "walk_to" -> walkTo(context, args.optString("place"))
         "transit_to" -> transitTo(context, args.optString("place"))
         "save_place" -> savePlace(context, args.optString("name"), args.optString("address"))
+        "nearby_stops" -> {
+          val spot = here(context)
+          if (spot == null) error("the phone has no location yet; wait a moment and try again")
+          else Transit.nearbyStops(spot)
+        }
         "list_places" -> {
           val arr = JSONArray()
           load(context).forEach { arr.put(JSONObject().put("name", it.name).put("address", it.address)) }
@@ -244,12 +257,14 @@ object Places {
   }
 
   private fun walkTo(context: Context, place: String): JSONObject {
-    val spot = resolve(context, place) ?: return error("could not find that place; ask for a more exact name")
+    val wanted = place.ifBlank { "home" }
+    val spot = resolve(context, wanted) ?: return error("could not find that place; ask for a more exact name")
     return WalkGuide.start(context, spot.name, spot.lat, spot.lon)
   }
 
   private fun transitTo(context: Context, place: String): JSONObject {
-    val spot = resolve(context, place) ?: return error("could not find that place; ask for a more exact name")
+    val wanted = place.ifBlank { "home" }
+    val spot = resolve(context, wanted) ?: return error("could not find that place; ask for a more exact name")
     val watch = TripGuard.start(context, spot.address) { Engine.tripAlert(it) }
     val uri =
         Uri.parse(
@@ -269,11 +284,15 @@ object Places {
         .put("address", spot.address)
         .put("maps_opened", opened)
         .put("arrival_alerts", if (watch.has("error")) watch.optString("error") else "on")
+        .put("nearby_stops", here(context)?.let { Transit.nearbyStops(it) } ?: JSONObject())
         .put(
             "note",
-            "Google Maps shows the lines and the minutes until the next ones, but this app cannot " +
-                "read that screen. Tell the user to look at Maps or ask someone, and read the " +
-                "line numbers and stop signs you can see in the camera.",
+            "Say this now, without waiting to be asked: the destination, and then the nearest " +
+                "stops with their distance and lines from nearby_stops, one by one, slowly. " +
+                "Then ask which one they want. This app cannot read the minutes until the " +
+                "next departure: those are only on the Google Maps screen or on the display " +
+                "at the stop, so say so plainly and offer to read the display with the " +
+                "camera when they get there.",
         )
   }
 
