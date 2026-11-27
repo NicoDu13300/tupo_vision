@@ -64,7 +64,9 @@ class KeepAliveService : Service() {
       return START_NOT_STICKY
     }
     acquireWakeLock()
-    return START_NOT_STICKY
+    // In standby, ask Android to bring the service back if it kills it.
+    val standby = getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("standby", false)
+    return if (standby) START_STICKY else START_NOT_STICKY
   }
 
   override fun onDestroy() {
