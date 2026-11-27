@@ -377,6 +377,9 @@ object Engine {
   fun setGuideMode(value: Boolean) {
     update { it.copy(guideMode = value) }
     prefs().edit().putBoolean("guide_mode", value).apply()
+    // It takes effect at once, because the user can ask for it by voice in the middle of a walk.
+    live?.setGuideInterval(if (value) GUIDE_INTERVAL_MS else 0L)
+    log(if (value) "Modo guía activado" else "Modo guía desactivado")
   }
 
   fun setPhoneCamera(value: Boolean) {
@@ -1302,6 +1305,11 @@ object Engine {
           "displays, and say " +
           "honestly that the minutes until the next ones are only in Google Maps. Use " +
           "save_place when they ask to remember a place. " +
+          "Guide mode can be switched by voice at any moment. The instant the user asks you " +
+          "to stop commenting, to be quiet, to stop warning them, or just says stop while " +
+          "you were speaking up on your own, call guide_mode_off and say it is off. When " +
+          "they ask for guide mode, or to be warned about what is around them again, call " +
+          "guide_mode_on. Obey either one straight away and do not argue about it. " +
           "Capabilities: if the user asks what you can do or how to use you, explain it in " +
           "plain words, a few things at a time and not all at once, and offer to try one. " +
           "You can: describe what the camera sees, with extra care for small print, labels, " +
