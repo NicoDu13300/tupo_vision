@@ -52,12 +52,12 @@ const val DEFAULT_MODEL = "gpt-6.1-sol"
 val FALLBACK_MODELS: List<String> = listOf("gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna")
 
 enum class Phase(val label: String) {
-  IDLE("Stopped"),
-  CONNECTING("Connecting"),
-  LISTENING("Listening"),
-  THINKING("Thinking"),
-  SPEAKING("Speaking"),
-  PAUSED("Paused"),
+  IDLE("Parado"),
+  CONNECTING("Conectando"),
+  LISTENING("Escuchando"),
+  THINKING("Pensando"),
+  SPEAKING("Hablando"),
+  PAUSED("En pausa"),
 }
 
 data class UiState(
@@ -248,7 +248,7 @@ object Engine {
 
   fun register(activity: Activity) {
     if (!wearablesReady) {
-      fail("Grant the Bluetooth and microphone permissions first")
+      fail("Da antes los permisos de Bluetooth y micrófono")
       return
     }
     Wearables.startRegistration(activity)
@@ -287,11 +287,11 @@ object Engine {
               // Measured before returning to the screen, so it shows what the app saw.
               log("Network as the app sees it: " + NetDiag.report(app))
               fail(
-                  "ChatGPT sign-in: the browser signed in, but the app itself could not reach " +
-                      "auth.openai.com. Details are in the log below.",
+                  "Acceso a ChatGPT: el navegador entró, pero la app no pudo conectar con " +
+                      "auth.openai.com. Los detalles están en el registro de abajo.",
               )
             } else {
-              fail("ChatGPT sign-in: ${e.message}")
+              fail("Acceso a ChatGPT: ${e.message}")
             }
             bringToFront()
           } finally {
@@ -450,17 +450,17 @@ object Engine {
       return
     }
     if (!wearablesReady) {
-      fail("Grant the Bluetooth and microphone permissions first")
+      fail("Da antes los permisos de Bluetooth y micrófono")
       return
     }
     // Standby follows one audio device, so a car or other headphones cannot set it off.
     val glasses = MediaWatch.bluetoothOutputs(app).firstOrNull()
     if (glasses == null) {
-      fail("Put the glasses on first: standby follows the Bluetooth audio device in use now")
+      fail("Ponte antes las gafas: el modo en espera sigue al aparato Bluetooth que suene ahora")
       return
     }
     if (!MediaWatch.start(app, _state.value.triggerPackage.trim(), glasses)) {
-      fail("Standby needs notification access. Grant it with the button under the switch.")
+      fail("El modo en espera necesita acceso a notificaciones. Dáselo con el botón de debajo.")
       return
     }
     try {
@@ -468,7 +468,7 @@ object Engine {
       serviceStarted = true
     } catch (e: Exception) {
       MediaWatch.stop()
-      fail("Could not start standby: ${e.message}")
+      fail("No se pudo activar el modo en espera: ${e.message}")
       return
     }
     update { it.copy(standby = true, standbyAudio = glasses) }
@@ -514,11 +514,11 @@ object Engine {
     if (_state.value.running) return
     armWatchdog()
     if (_state.value.liveMode && !_state.value.geminiKeySet) {
-      fail("Save a Gemini API key first")
+      fail("Guarda antes una clave de Gemini")
       return
     }
     if (!_state.value.liveMode && !_state.value.signedIn) {
-      fail("Sign in to ChatGPT first")
+      fail("Entra antes en ChatGPT")
       return
     }
     if (_state.value.phoneCamera) {
@@ -526,7 +526,7 @@ object Engine {
       return
     }
     if (!wearablesReady) {
-      fail("Grant the Bluetooth and microphone permissions first")
+      fail("Da antes los permisos de Bluetooth y micrófono")
       return
     }
     update { it.copy(running = true, phase = Phase.CONNECTING, error = null) }
@@ -547,9 +547,9 @@ object Engine {
         if (requestPermission == null) MediaWatch.beep(starting = false)
         fail(
             if (requestPermission == null) {
-              "No standing camera access. Start once from the app and pick Always allow in Meta AI."
+              "No hay acceso permanente a la cámara. Empieza una vez desde la app y elige Permitir siempre en Meta AI."
             } else {
-              "Meta AI did not grant access to the glasses camera"
+              "Meta AI no dio acceso a la cámara de las gafas"
             },
         )
         shutdown()
@@ -568,7 +568,7 @@ object Engine {
   /** The picture comes from the phone camera; the glasses are only microphone and speaker. */
   private fun startPhoneCamera() {
     if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-      fail("Grant the microphone permission first")
+      fail("Da antes el permiso de micrófono")
       return
     }
     update { it.copy(running = true, phase = Phase.CONNECTING, error = null) }
@@ -579,8 +579,8 @@ object Engine {
       log("Could not start background mode: ${e.message}")
     }
     PhoneCamera.start(app) { message ->
-      log("Phone camera: $message")
-      fail("Phone camera: $message")
+      log("Cámara del móvil: $message")
+      fail("Cámara del móvil: $message")
       shutdown()
     }
     sessionStarted = true
@@ -606,7 +606,7 @@ object Engine {
         start(null)
       } else {
         retriedOnce = false
-        fail("Could not connect. Try again.")
+        fail("No se pudo conectar. Inténtalo otra vez.")
         MediaWatch.beep(starting = false)
       }
     }
@@ -630,13 +630,13 @@ object Engine {
                   scope.launch {
                     created.errors.collect { error ->
                       log("Session error: ${error.description}")
-                      update { it.copy(error = "Glasses: ${error.description}") }
+                      update { it.copy(error = "Gafas: ${error.description}") }
                     }
                   }
               created.start()
             },
             onFailure = { error, _ ->
-              fail("Could not open a session with the glasses: ${error.description}")
+              fail("No se pudo abrir la sesión con las gafas: ${error.description}")
               shutdown()
             },
         )
@@ -651,7 +651,7 @@ object Engine {
       }
       DeviceSessionState.PAUSED -> {
         sessionStarted = false
-        pauseVoice("The glasses paused the session")
+        pauseVoice("Las gafas pausaron la sesión")
       }
       DeviceSessionState.STOPPED -> {
         if (_state.value.running) {
@@ -696,7 +696,7 @@ object Engine {
                   }
             },
             onFailure = { error, _ ->
-              fail("Glasses camera unavailable: ${error.description}")
+              fail("Cámara de las gafas no disponible: ${error.description}")
               shutdown()
             },
         )
@@ -713,7 +713,7 @@ object Engine {
       // conversation follows, which makes the tap a hands-free pause button.
       StreamState.PAUSED -> {
         streaming = false
-        pauseVoice("Paused. Tap the temple to continue")
+        pauseVoice("En pausa. Toca la patilla para continuar")
       }
       StreamState.STOPPED,
       StreamState.CLOSED -> streaming = false
@@ -794,7 +794,7 @@ object Engine {
 
       val recognizer = stt ?: Stt(app, sttCallbacks).also { stt = it }
       if (!recognizer.isAvailable()) {
-        fail("This phone has no speech recognition service")
+        fail("Este móvil no tiene reconocimiento de voz")
         shutdown()
         return@launch
       }
@@ -863,7 +863,7 @@ object Engine {
               listenAfter(500)
             }
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-              fail("No access to the microphone")
+              fail("Sin acceso al micrófono")
               shutdown()
             }
             else -> {
@@ -982,15 +982,15 @@ object Engine {
     } catch (e: CancellationException) {
       throw e
     } catch (e: AuthException) {
-      fail(e.message ?: "Sign in to ChatGPT")
+      fail(e.message ?: "Entra en ChatGPT")
       update { it.copy(signedIn = ChatGptAuth.isSignedIn(app)) }
       shutdown()
       return
     } catch (e: Exception) {
       val limit = e is ApiException && e.status == 429
       fail(
-          if (limit) "ChatGPT plan limit reached. See chatgpt.com/settings/usage"
-          else "ChatGPT request failed: ${e.message}",
+          if (limit) "Límite del plan de ChatGPT alcanzado. Mira chatgpt.com/settings/usage"
+          else "Falló la petición a ChatGPT: ${e.message}",
       )
       tts?.speak(spokenError(limit))
       awaitSpeechEnd()
@@ -1110,7 +1110,7 @@ object Engine {
     scope.launch {
       val key = SecureStore.get(app, GEMINI_KEY)
       if (key == null) {
-        fail("No Gemini API key")
+        fail("No hay clave de Gemini")
         shutdown()
         return@launch
       }
@@ -1220,18 +1220,18 @@ object Engine {
               reason.contains("HTTP 429")
       when {
         badKey -> {
-          fail("Gemini rejected the API key: $reason")
+          fail("Gemini rechazó la clave: $reason")
           shutdown()
         }
         outOfQuota -> {
-          fail("Gemini quota reached: $reason")
+          fail("Se ha agotado la cuota de Gemini: $reason")
           shutdown()
         }
         // Refused before the session opened: retry with fewer options each time.
         !wasReady -> {
           liveAttempt += 1
           if (liveAttempt > 2) {
-            fail("Gemini refused the connection: $reason")
+            fail("Gemini rechazó la conexión: $reason")
             shutdown()
           } else {
             log("Gemini closed the connection ($reason), retrying with fewer options")
@@ -1241,7 +1241,7 @@ object Engine {
         else -> {
           liveDrops += 1
           if (liveDrops > 5) {
-            fail("The connection to Gemini keeps dropping: $reason")
+            fail("La conexión con Gemini se cae continuamente: $reason")
             shutdown()
           } else {
             log("Connection to Gemini lost ($reason), reconnecting")
