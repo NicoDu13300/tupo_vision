@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.location.Geocoder
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
+import android.os.Looper
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -153,17 +155,81 @@ object Places {
     prefs(context).edit().putString(KEY, arr.toString()).apply()
   }
 
+  /** A fix older than this is not good enough to answer "where am I". */
+  private const val FRESH_MS = 60_000L
+
+  @Volatile private var lastFix: Location? = null
+  private var watching = false
+  private val watcher =
+      LocationListener { fix ->
+        val best = lastFix
+        if (best == null || fix.time >= best.time) lastFix = fix
+      }
+
+  /**
+   * Keeps a recent position coming in. Without this the app only ever sees whatever fix some
+   * other app happened to leave behind, which goes stale and never comes back.
+   */
+  @SuppressLint("MissingPermission")
+  @Synchronized
+  fun watch(context: Context) {
+    if (watching) return
+    val lm =
+        context.applicationContext.getSystemService(LocationManager::class.java) ?: return
+    var started = false
+    for (provider in listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)) {
+      try {
+        if (lm.isProviderEnabled(provider)) {
+          lm.requestLocationUpdates(provider, 5000L, 5f, watcher, Looper.getMainLooper())
+          started = true
+        }
+      } catch (e: Exception) {
+        // The other provider may still work.
+      }
+    }
+    watching = started
+  }
+
+  @Synchronized
+  fun unwatch(context: Context) {
+    if (!watching) return
+    val lm = context.applicationContext.getSystemService(LocationManager::class.java)
+    runCatching { lm?.removeUpdates(watcher) }
+    watching = false
+    lastFix = null
+  }
+
+  /** True when the phone has a provider switched on at all. */
+  fun locationOn(context: Context): Boolean {
+    val lm =
+        context.applicationContext.getSystemService(LocationManager::class.java) ?: return false
+    return listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).any {
+      runCatching { lm.isProviderEnabled(it) }.getOrDefault(false)
+    }
+  }
+
+  /** The best position known right now, however old. Switches the watching on as a side effect. */
   @SuppressLint("MissingPermission")
   fun here(context: Context): Location? {
-    val lm = context.applicationContext.getSystemService(LocationManager::class.java) ?: return null
-    return listOf(
+    val app = context.applicationContext
+    watch(app)
+    val lm = app.getSystemService(LocationManager::class.java) ?: return lastFix
+    val candidates = mutableListOf<Location>()
+    lastFix?.let { candidates.add(it) }
+    for (provider in
+        listOf(
             LocationManager.GPS_PROVIDER,
             LocationManager.NETWORK_PROVIDER,
             LocationManager.PASSIVE_PROVIDER,
-        )
-        .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
-        .maxByOrNull { it.time }
+        )) {
+      runCatching { lm.getLastKnownLocation(provider) }.getOrNull()?.let { candidates.add(it) }
+    }
+    return candidates.maxByOrNull { it.time }
   }
+
+  /** True when [spot] was measured recently enough to answer with. */
+  fun isFresh(spot: Location?): Boolean =
+      spot != null && System.currentTimeMillis() - spot.time < FRESH_MS
 
   private fun distance(here: Location, s: Spot): Float {
     val out = FloatArray(1)
@@ -239,13 +305,61 @@ object Places {
     return if (number.isNullOrBlank()) street else "$street $number"
   }
 
+  /** Waits for the phone to find itself. Runs on a tool thread, never on the screen's thread. */
+  private fun awaitFix(context: Context, millis: Long): Location? {
+    watch(context)
+    val until = System.currentTimeMillis() + millis
+    while (System.currentTimeMillis() < until) {
+      val fix = lastFix
+      if (isFresh(fix)) return fix
+      try {
+        Thread.sleep(500L)
+      } catch (e: InterruptedException) {
+        return null
+      }
+    }
+    return if (isFresh(lastFix)) lastFix else null
+  }
+
   private fun whereAmI(context: Context): JSONObject {
-    val spot =
-        here(context)
-            ?: return error(
-                "the phone has no location yet; wait a few seconds outside or near a window")
+    val app = context.applicationContext
+    if (!locationOn(app)) {
+      return error("location is switched off on the phone; ask the user to turn it on")
+    }
+    var spot = here(app)
+    if (!isFresh(spot)) {
+      // An old fix would be a lie, so wait a few seconds for the phone to find itself.
+      spot = awaitFix(app, 8000L)
+    }
+    if (spot == null) {
+      // Keep looking in the background and speak up as soon as it works.
+      Thread {
+            val late = awaitFix(app, 40000L)
+            if (late == null) {
+              Engine.tripAlert(
+                  "The phone still cannot find where the user is. Say so plainly, and say it " +
+                      "works better outdoors or beside a window, away from tall buildings."
+              )
+            } else {
+              Engine.tripAlert("The phone has found the position now. Tell them, and offer to say where they are.")
+            }
+          }
+          .apply {
+            isDaemon = true
+            start()
+          }
+      return JSONObject()
+          .put("result", "still looking")
+          .put(
+              "note",
+              "Tell the user the phone has not found them yet, that you are still looking and " +
+                  "that it works better outdoors. Then wait quietly: a message will come as " +
+                  "soon as it works. Do not call this tool again until then.",
+          )
+    }
+    val fix: Location = spot
     val result = JSONObject()
-    val match = addressAt(context, spot.latitude, spot.longitude)
+    val match = addressAt(context, fix.latitude, fix.longitude)
     if (match != null) {
       val street = match.thoroughfare
       val number = match.subThoroughfare
@@ -255,13 +369,13 @@ object Places {
       match.locality?.let { result.put("town", it) }
       match.getAddressLine(0)?.let { result.put("address", it) }
     }
-    result.put("accuracy_metres", spot.accuracy.toInt())
-    result.put("fix_age_seconds", ((System.currentTimeMillis() - spot.time) / 1000).toInt())
+    result.put("accuracy_metres", fix.accuracy.toInt())
+    result.put("fix_age_seconds", ((System.currentTimeMillis() - fix.time) / 1000).toInt())
     val homes = JSONArray()
     load(context)
         .filter { it.home }
         .forEach { home ->
-          val metres = distance(spot, home).toInt()
+          val metres = distance(fix, home).toInt()
           homes.put(
               JSONObject()
                   .put("name", home.name)
