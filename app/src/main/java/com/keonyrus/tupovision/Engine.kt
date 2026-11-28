@@ -1122,7 +1122,7 @@ object Engine {
     scope.launch {
       val key = SecureStore.get(app, GEMINI_KEY)
       if (key == null) {
-        fail("No hay clave de Gemini")
+        fail("No hay clave de Gemini", spoken = "Falta la clave de Gemini en los ajustes.")
         shutdown()
         return@launch
       }
@@ -1177,6 +1177,11 @@ object Engine {
       retriedOnce = false
       liveTurnDone = true
       log(if (liveAttempt < 2) "Gemini Live connected" else "Gemini Live connected, basic setup")
+      // In basic setup there are no tools: the user should hear that location, routes and notes
+      // are off, instead of asking "¿dónde estoy?" into silence.
+      if (liveAttempt >= 2) {
+        owner?.sayExact("Aviso: estoy en modo básico. Puedo conversar, pero sin ubicación, rutas ni notas.")
+      }
       update { it.copy(phase = Phase.LISTENING, error = null) }
     }
 
@@ -1237,18 +1242,18 @@ object Engine {
               reason.contains("HTTP 429")
       when {
         badKey -> {
-          fail("Gemini rechazó la clave: $reason")
+          fail("Gemini rechazó la clave: $reason", spoken = "Gemini ha rechazado la clave. Revisa la clave en los ajustes.")
           shutdown()
         }
         outOfQuota -> {
-          fail("Se ha agotado la cuota de Gemini: $reason")
+          fail("Se ha agotado la cuota de Gemini: $reason", spoken = "Se ha agotado la cuota gratuita de Gemini. Hasta que se renueve no puedo seguir.")
           shutdown()
         }
         // Refused before the session opened: retry with fewer options each time.
         !wasReady -> {
           liveAttempt += 1
           if (liveAttempt > 2) {
-            fail("Gemini rechazó la conexión: $reason")
+            fail("Gemini rechazó la conexión: $reason", spoken = "Gemini ha rechazado la conexión. No puedo conectar.")
             shutdown()
           } else {
             log("Gemini closed the connection ($reason), retrying with fewer options")
@@ -1258,7 +1263,7 @@ object Engine {
         else -> {
           liveDrops += 1
           if (liveDrops > 5) {
-            fail("La conexión con Gemini se cae continuamente: $reason")
+            fail("La conexión con Gemini se cae continuamente: $reason", spoken = "He perdido la conexión con Gemini y no consigo recuperarla. Revisa la cobertura.")
             shutdown()
           } else {
             log("Connection to Gemini lost ($reason), reconnecting")
@@ -1341,9 +1346,24 @@ object Engine {
     _state.update(block)
   }
 
-  private fun fail(message: String) {
+  private fun fail(message: String, spoken: String? = null) {
     log(message)
     update { it.copy(error = message) }
+    if (spoken != null) speakAloud(spoken)
+  }
+
+  /**
+   * Says a short Spanish sentence through the phone's own text-to-speech, so an error reaches the
+   * user even when the connection to the model is down and nothing else can talk.
+   */
+  private fun speakAloud(sentence: String) {
+    scope.launch {
+      val speech = tts ?: Tts(app) { ok -> if (!ok) log("Text-to-speech failed to start") }.also { tts = it }
+      withTimeoutOrNull(3000) { while (!speech.ready) delay(50) }
+      if (!speech.ready) return@launch
+      speech.configure("es-ES", AudioRouter.isRouted)
+      speech.speak(sentence)
+    }
   }
 
   /** Safe from any thread. The log is on screen because there is no other way to see inside. */
