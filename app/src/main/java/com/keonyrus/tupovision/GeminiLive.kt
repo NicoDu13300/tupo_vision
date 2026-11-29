@@ -106,6 +106,10 @@ class GeminiLive(
   @Volatile private var stopped = false
   @Volatile private var closedReported = false
 
+  /** True while the session is open and usable. False means a tap should repair, not stop. */
+  val isAlive: Boolean
+    get() = ready && !stopped
+
   private val voiceQueue = LinkedBlockingQueue<ByteArray>()
   @Volatile private var track: AudioTrack? = null
   @Volatile private var speaking = false
