@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The app updates itself from the repository's releases. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- The conversation keeps running with the screen off and the phone in a pocket. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -90,5 +92,18 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone|location" />
+
+        <!-- Result of a self-update install, from the system installer. -->
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false" />
+        <!-- Says out loud that the update is in, once the new version starts. -->
+        <receiver
+            android:name=".UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
