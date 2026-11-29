@@ -165,6 +165,10 @@ object Engine {
   // One full conversation restart is allowed per healthy connection, so a dead network
   // cannot put the app in an endless restart loop.
   private var autoRestarted = false
+  // Feeds the current street to the model as silent context, so "where am I" has an answer
+  // even when the model does not call the tool (or has no tools in basic setup).
+  private var locationFeed: Job? = null
+  private var lastFedPlace = ""
 
   // ---- setup ----
 
@@ -753,6 +757,9 @@ object Engine {
   private fun shutdown() {
     runId += 1
     voiceActive = false
+    locationFeed?.cancel()
+    locationFeed = null
+    lastFedPlace = ""
     turnJob?.cancel()
     turnJob = null
     stt?.destroy()
@@ -1150,6 +1157,43 @@ object Engine {
     }
   }
 
+  /**
+   * Every half minute, when the position is fresh and the street has changed, it is handed to the
+   * model as silent context. "Where am I" then has an answer even if the model never calls the
+   * tool, and in basic setup, which has no tools at all.
+   */
+  private fun startLocationFeed() {
+    if (locationFeed?.isActive == true) return
+    lastFedPlace = ""
+    locationFeed =
+        scope.launch {
+          while (true) {
+            val session = live
+            if (session != null && session.isAlive) {
+              val sentence =
+                  withContext(Dispatchers.IO) {
+                    val fix = Places.here(app)
+                    if (fix == null || System.currentTimeMillis() - fix.time > 120_000L) null
+                    else {
+                      val street = Places.streetAt(app, fix.latitude, fix.longitude)
+                      if (street.isBlank()) null
+                      else "$street (accuracy ${fix.accuracy.toInt()} metres)"
+                    }
+                  }
+              if (sentence != null && sentence != lastFedPlace) {
+                lastFedPlace = sentence
+                log("Posición para el modelo: $sentence")
+                session.context(
+                    "The user's current street is: " + sentence +
+                        ". Use it when they ask where they are; never bring it up unasked.",
+                )
+              }
+            }
+            delay(30_000L)
+          }
+        }
+  }
+
   private fun connectLive(key: String) {
     live?.stop()
     val events = LiveEvents()
@@ -1196,8 +1240,9 @@ object Engine {
       // In basic setup there are no tools: the user should hear that location, routes and notes
       // are off, instead of asking "¿dónde estoy?" into silence.
       if (liveAttempt >= 2) {
-        owner?.sayExact("Aviso: estoy en modo básico. Puedo conversar, pero sin ubicación, rutas ni notas.")
+        owner?.sayExact("Aviso: estoy en modo básico. Puedo conversar, pero sin rutas ni notas.")
       }
+      startLocationFeed()
       update { it.copy(phase = Phase.LISTENING, error = null) }
     }
 
@@ -1321,7 +1366,11 @@ object Engine {
           LOW_VISION_RULES +
           " Respond to speech addressed to you. Messages that start with [AUTO] are automatic " +
           "checks from the app, not the user: follow them exactly, even though you normally " +
-          "do not describe things unasked. Memory: you have two tools. When the user asks you " +
+          "do not describe things unasked. The phone sends the user's current street the same " +
+          "way as background information: when they ask where they are, answer with the " +
+          "newest street you were given (also call where_am_i for the town, the accuracy and " +
+          "the distance home, when you have tools), and if you were given none say the phone " +
+          "has not found them yet. Never guess a street from the video. Memory: you have two tools. When the user asks you " +
           "to remember something, such as a price, a place or a note, first repeat back exactly " +
           "what you will save (product, price, shop) and ask them to confirm; only after they " +
           "say yes, call save_note. When they ask what they noted, or which shop was cheaper, " +
