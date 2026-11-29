@@ -32,11 +32,18 @@ La app se escribió a ciegas (sin poder ejecutarla) durante dos días. Cada func
 ## Cambios del 28 nov (esta sesión)
 
 - Quitada la puerta de ruido local en `GeminiLive.micLoop` — la detección de actividad de voz queda del lado de Gemini (`automaticActivityDetection`).
-- `Engine.fail()` acepta ahora un texto `spoken` y lo dice por TTS local (`speakAloud`, voz es-ES), de modo que cuota agotada, clave rechazada, conexión rechazada y conexión perdida se anuncian en voz aunque Gemini esté caído.
+- `Engine.fail()` acepta ahora un texto `spoken` y lo dice por TTS local (`speakAloud`, voz es-ES), de modo que cuota agotada, clave rechazada, conexión rechazada y conexión perdida se anuncian en voz aunque Gemini esté caído. `Engine.announce()` es la versión pública (log + voz).
 - Al conectar en modo básico (sin herramientas) la app lo avisa en voz.
+- **Reinicio automático de la conversación**: el síntoma real no era Samsung matando la app sino la sesión de Gemini cortándose y obligando a parar/arrancar a mano. Ahora, tras 6 reconexiones fallidas, la app reinicia la conversación entera una vez (avisando en voz) antes de rendirse; y un toque en la patilla con la sesión muerta (`GeminiLive.isAlive == false`) repara en vez de parar.
+- **Auto-update sin tiendas** (`Updater.kt`): al arrancar, la app consulta la release `latest` del repo, compara el número de build con su `versionCode`, descarga el APK y se instala encima (PackageInstaller, aviso en voz, espera a que no haya conversación). Requiere: (1) permiso "instalar aplicaciones desconocidas" para Tupo Vision, una vez; (2) **firma fija**.
+
+## Firma
+
+El workflow firma con la clave del secreto `SIGNING_KEYSTORE_B64` (+ `SIGNING_KEYSTORE_PASSWORD`); sin secretos usa una clave desechable distinta por build, que obliga a desinstalar para actualizar y rompe el auto-update. El keystore vive fuera del repo, en el Mac de Marco (`~/Desktop/tupo-vision-firma/`). Nunca subir el `.p12` ni la clave al repositorio. Al pasar de clave desechable a fija hay que desinstalar la app una última vez (se pierden los ajustes guardados, Gemini incluida).
 
 ## Pendiente
 
+- Añadir los secretos de firma al repo (Settings → Secrets and variables → Actions).
 - Cámara bajo demanda ("mira esto", modo guía, leer algo); mientras solo se habla, cámara apagada.
 - Ubicación en segundo plano (revisar permisos declarados / foreground service type).
 - Probar en la calle ubicación y rutas.
