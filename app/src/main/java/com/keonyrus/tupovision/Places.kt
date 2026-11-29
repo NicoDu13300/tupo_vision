@@ -160,6 +160,9 @@ object Places {
 
   @Volatile private var lastFix: Location? = null
   private var watching = false
+  // The permission held when the watch started: if the user upgrades to precise mid-run, the
+  // watch is rebuilt so the GPS joins in without restarting the conversation.
+  private var watchedPrecision = ""
   private val watcher =
       LocationListener { fix ->
         val best = lastFix
@@ -173,11 +176,19 @@ object Places {
   @SuppressLint("MissingPermission")
   @Synchronized
   fun watch(context: Context) {
-    if (watching) return
+    val now = precision(context)
+    if (watching && watchedPrecision == now) return
     val lm =
         context.applicationContext.getSystemService(LocationManager::class.java) ?: return
+    if (watching) runCatching { lm.removeUpdates(watcher) }
     var started = false
-    for (provider in listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)) {
+    // FUSED is the system's best mix of GPS, wifi and cell; the others cover phones without it.
+    for (provider in
+        listOf(
+            LocationManager.FUSED_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.GPS_PROVIDER,
+        )) {
       try {
         if (lm.isProviderEnabled(provider)) {
           lm.requestLocationUpdates(provider, 5000L, 5f, watcher, Looper.getMainLooper())
@@ -188,6 +199,7 @@ object Places {
       }
     }
     watching = started
+    watchedPrecision = now
   }
 
   @Synchronized
@@ -197,6 +209,19 @@ object Places {
     runCatching { lm?.removeUpdates(watcher) }
     watching = false
     lastFix = null
+  }
+
+  /** "fine", "coarse" or "none": the location permission the app actually holds right now. */
+  fun precision(context: Context): String {
+    val app = context.applicationContext
+    val granted = { name: String ->
+      app.checkSelfPermission(name) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+    return when {
+      granted(android.Manifest.permission.ACCESS_FINE_LOCATION) -> "fine"
+      granted(android.Manifest.permission.ACCESS_COARSE_LOCATION) -> "coarse"
+      else -> "none"
+    }
   }
 
   /** True when the phone has a provider switched on at all. */
@@ -218,6 +243,7 @@ object Places {
     lastFix?.let { candidates.add(it) }
     for (provider in
         listOf(
+            LocationManager.FUSED_PROVIDER,
             LocationManager.GPS_PROVIDER,
             LocationManager.NETWORK_PROVIDER,
             LocationManager.PASSIVE_PROVIDER,
@@ -325,6 +351,25 @@ object Places {
     val app = context.applicationContext
     if (!locationOn(app)) {
       return error("location is switched off on the phone; ask the user to turn it on")
+    }
+    // Android grants location in two steps, and only the exact one is useful on foot. With the
+    // approximate grant the GPS is off limits to the app and fixes are kilometres wide, which the
+    // user hears as "I cannot find your exact position": the cause must be said out loud.
+    when (precision(app)) {
+      "none" ->
+          return error(
+              "the app has no location permission at all. Tell the user to open Android " +
+                  "settings, Apps, Tupo Vision, Permissions, Location, and allow it while " +
+                  "using the app.",
+          )
+      "coarse" ->
+          return error(
+              "Android only gives this app the APPROXIMATE position (kilometres wide), because " +
+                  "'precise location' is switched off for it. Tell the user plainly: in Android " +
+                  "settings, Apps, Tupo Vision, Permissions, Location, switch ON 'Use precise " +
+                  "location'. Until then you cannot say where they are.",
+          )
+      else -> Unit
     }
     var spot = here(app)
     if (!isFresh(spot)) {
