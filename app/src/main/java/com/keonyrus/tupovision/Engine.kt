@@ -162,6 +162,9 @@ object Engine {
   private var liveAttempt = 0
   private var liveDrops = 0
   private var liveTurnDone = true
+  // One full conversation restart is allowed per healthy connection, so a dead network
+  // cannot put the app in an endless restart loop.
+  private var autoRestarted = false
 
   // ---- setup ----
 
@@ -491,6 +494,18 @@ object Engine {
     if (_state.value.running && _state.value.phase == Phase.CONNECTING &&
         android.os.SystemClock.elapsedRealtime() - startedAt > 8000L) {
       log("Gesture: the connection was stuck, starting over")
+      MediaWatch.beep(starting = true)
+      shutdown()
+      start(null)
+      return
+    }
+    // The screen may say "listening" while the Gemini session is actually dead and a reconnect
+    // is still pending. A tap then means "it is not working": repair instead of stopping.
+    // While CONNECTING the session is never alive yet, and a tap there must keep cancelling
+    // (the branch above already repairs a connect stuck past 8 seconds).
+    if (_state.value.running && _state.value.liveMode &&
+        _state.value.phase != Phase.CONNECTING && live?.isAlive != true) {
+      log("Gesture: the live session was dead, starting over")
       MediaWatch.beep(starting = true)
       shutdown()
       start(null)
@@ -1175,6 +1190,7 @@ object Engine {
     override fun onReady() = onMain {
       liveDrops = 0
       retriedOnce = false
+      autoRestarted = false
       liveTurnDone = true
       log(if (liveAttempt < 2) "Gemini Live connected" else "Gemini Live connected, basic setup")
       // In basic setup there are no tools: the user should hear that location, routes and notes
@@ -1262,7 +1278,18 @@ object Engine {
         }
         else -> {
           liveDrops += 1
-          if (liveDrops > 5) {
+          if (liveDrops > 5 && !autoRestarted) {
+            // Reconnecting the socket is not enough; rebuild the whole conversation once
+            // (audio routing included) before giving up, so the user does not have to
+            // stop and start by hand.
+            autoRestarted = true
+            announce("La conexión no vuelve. Reinicio la conversación.")
+            shutdown()
+            scope.launch {
+              delay(1500)
+              if (!_state.value.running) start(null)
+            }
+          } else if (liveDrops > 5) {
             fail("La conexión con Gemini se cae continuamente: $reason", spoken = "He perdido la conexión con Gemini y no consigo recuperarla. Revisa la cobertura.")
             shutdown()
           } else {
@@ -1344,6 +1371,12 @@ object Engine {
 
   private fun update(block: (UiState) -> UiState) {
     _state.update(block)
+  }
+
+  /** A message the user must hear even outside a conversation, such as an update notice. */
+  fun announce(message: String) {
+    log(message)
+    speakAloud(message)
   }
 
   private fun fail(message: String, spoken: String? = null) {
