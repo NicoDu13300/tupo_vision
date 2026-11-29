@@ -480,6 +480,24 @@ class GeminiLive(
     socket?.send(message)
   }
 
+  /** Hands the model background knowledge, such as the current street, without making it talk. */
+  fun context(text: String) {
+    if (!ready) return
+    val message =
+        JSONObject()
+            .put(
+                "realtimeInput",
+                JSONObject()
+                    .put(
+                        "text",
+                        "[AUTO] Background information from the phone, not from the user. Do " +
+                            "not answer this message and make no sound; just remember it: " + text,
+                    ),
+            )
+            .toString()
+    socket?.send(message)
+  }
+
   /** Says a line that is already written in the user's language, such as a turn. */
   fun sayExact(text: String) {
     if (!ready) return
