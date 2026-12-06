@@ -20,7 +20,7 @@ import org.json.JSONObject
  */
 object Updater {
   private const val RELEASE_URL =
-      "https://api.github.com/repos/mendezcabreramarco-byte/tupo_vision/releases/latest"
+      "https://api.github.com/repos/Nicodu13300/tupo_vision/releases/latest"
   private const val ASSET_NAME = "tupo-vision.apk"
   // How long to keep waiting for a running conversation to end before giving up on installing.
   private const val WAIT_ROUNDS = 60
@@ -77,8 +77,8 @@ object Updater {
     if (url.isNullOrEmpty()) return
     if (!app.packageManager.canRequestPackageInstalls()) {
       Engine.announce(
-          "Hay una versión nueva de Tupo Visión, pero falta un permiso. En ajustes, permite a " +
-              "Tupo Visión instalar aplicaciones.",
+          "Une nouvelle version de Tupo Vision est disponible, mais il manque une autorisation. " +
+              "Dans les réglages, autorise Tupo Vision à installer des applications.",
       )
       return
     }
@@ -97,7 +97,7 @@ object Updater {
       Thread.sleep(WAIT_MS)
     }
     if (Engine.state.value.running) return
-    Engine.announce("Hay una versión nueva de Tupo Visión. La instalo ahora.")
+    Engine.announce("Une nouvelle version de Tupo Vision est disponible. Je l'installe maintenant.")
     // Let the sentence be heard before the installer stops the process.
     Thread.sleep(4000)
     // A conversation may have started during the sentence; never install under it.
@@ -144,14 +144,14 @@ class UpdateReceiver : BroadcastReceiver() {
               @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
             }
         if (confirm != null) {
-          Engine.announce("Confirma la instalación en la pantalla del móvil.")
+          Engine.announce("Confirme l'installation sur l'écran du téléphone.")
           context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
       }
       PackageInstaller.STATUS_SUCCESS -> Unit // The process is replaced; nothing to say here.
       else -> {
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-        Engine.announce("La actualización no se pudo instalar.")
+        Engine.announce("La mise à jour n'a pas pu s'installer.")
         Engine.log("Updater: install failed: $message")
       }
     }
@@ -163,6 +163,6 @@ class UpdatedReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
     val version = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
-    Engine.announce("Tupo Visión actualizada a la versión $version.")
+    Engine.announce("Tupo Vision est à jour, version $version.")
   }
 }

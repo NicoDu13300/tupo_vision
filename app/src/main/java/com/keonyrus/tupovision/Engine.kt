@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
@@ -29,6 +31,8 @@ import com.meta.wearable.dat.core.types.Permission
 import com.meta.wearable.dat.core.types.PermissionStatus
 import com.meta.wearable.dat.core.types.RegistrationState
 import java.text.SimpleDateFormat
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -52,12 +56,12 @@ const val DEFAULT_MODEL = "gpt-6.1-sol"
 val FALLBACK_MODELS: List<String> = listOf("gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna")
 
 enum class Phase(val label: String) {
-  IDLE("Parado"),
-  CONNECTING("Conectando"),
-  LISTENING("Escuchando"),
-  THINKING("Pensando"),
-  SPEAKING("Hablando"),
-  PAUSED("En pausa"),
+  IDLE("À l'arrêt"),
+  CONNECTING("Connexion…"),
+  LISTENING("J'écoute"),
+  THINKING("Je réfléchis"),
+  SPEAKING("Je parle"),
+  PAUSED("En pause"),
 }
 
 data class UiState(
@@ -86,10 +90,15 @@ data class UiState(
     val photoMode: Boolean = false,
     /** Use the phone camera instead of the glasses camera. */
     val phoneCamera: Boolean = false,
+    /** No camera at all: the glasses are only microphone and speaker. Works with any glasses. */
+    val voiceOnly: Boolean = false,
+    /** Gemini Live remembers the previous conversations. */
+    val memoryOn: Boolean = true,
+    val memoryCount: Int = 0,
     /** Gemini Live only: speaks up by itself about new things in front of the user. */
-    val guideMode: Boolean = true,
+    val guideMode: Boolean = false,
     val wakeWord: String = "",
-    val language: String = "en-US",
+    val language: String = "fr-FR",
     /** True: live voice through Gemini Live. False: ChatGPT plan with on-phone speech. */
     val liveMode: Boolean = false,
     val geminiKeySet: Boolean = false,
@@ -117,6 +126,9 @@ object Engine {
   private const val PHOTO_TIMEOUT_MS = 3000L
   private const val STREAM_WAIT_MS = 10_000L
   private const val GEMINI_KEY = "gemini_api_key"
+  private const val MEMORY_KEY = "memory_log"
+  private const val MEMORY_MAX = 60
+  private const val MEMORY_PROMPT_CHARS = 6000
   // Lighter than the per-question frame: one of these goes up every second.
   private const val LIVE_JPEG_QUALITY = 80
   private const val GUIDE_INTERVAL_MS = 7000L
@@ -165,6 +177,8 @@ object Engine {
   // One full conversation restart is allowed per healthy connection, so a dead network
   // cannot put the app in an endless restart loop.
   private var autoRestarted = false
+  /** Set at each start, so only the first connection beeps, not the silent reconnections. */
+  private var beepOnReady = false
   // Feeds the current street to the model as silent context, so "where am I" has an answer
   // even when the model does not call the tool (or has no tools in basic setup).
   private var locationFeed: Job? = null
@@ -182,11 +196,14 @@ object Engine {
           glassesMic = prefs.getBoolean("glasses_mic", true),
           photoMode = prefs.getBoolean("photo_mode", false),
           phoneCamera = prefs.getBoolean("phone_camera", false),
-          guideMode = prefs.getBoolean("guide_mode", true),
+          voiceOnly = prefs.getBoolean("voice_only", false),
+          memoryOn = prefs.getBoolean("memory_on", true),
+          memoryCount = memoryEntries().length(),
+          guideMode = prefs.getBoolean("guide_mode", false),
           wakeWord = prefs.getString("wake_word", "") ?: "",
           language = prefs.getString("language", null) ?: Locale.getDefault().toLanguageTag(),
           geminiKeySet = SecureStore.get(app, GEMINI_KEY) != null,
-          liveMode = prefs.getBoolean("live_mode", false),
+          liveMode = prefs.getBoolean("live_mode", true),
           bargeIn = prefs.getBoolean("barge_in", true),
           triggerPackage =
               prefs.getString("trigger_package", null) ?: MediaWatch.DEFAULT_TRIGGER,
@@ -255,7 +272,7 @@ object Engine {
 
   fun register(activity: Activity) {
     if (!wearablesReady) {
-      fail("Da antes los permisos de Bluetooth y micrófono")
+      fail("Donne d'abord les autorisations Bluetooth et micro")
       return
     }
     Wearables.startRegistration(activity)
@@ -294,11 +311,11 @@ object Engine {
               // Measured before returning to the screen, so it shows what the app saw.
               log("Network as the app sees it: " + NetDiag.report(app))
               fail(
-                  "Acceso a ChatGPT: el navegador entró, pero la app no pudo conectar con " +
-                      "auth.openai.com. Los detalles están en el registro de abajo.",
+                  "Connexion ChatGPT : le navigateur a réussi, mais l'appli n'a pas pu joindre " +
+                      "auth.openai.com. Les détails sont dans le journal en bas.",
               )
             } else {
-              fail("Acceso a ChatGPT: ${e.message}")
+              fail("Connexion ChatGPT : ${e.message}")
             }
             bringToFront()
           } finally {
@@ -393,7 +410,77 @@ object Engine {
     prefs().edit().putBoolean("guide_mode", value).apply()
     // It takes effect at once, because the user can ask for it by voice in the middle of a walk.
     live?.setGuideInterval(if (value) GUIDE_INTERVAL_MS else 0L)
-    log(if (value) "Modo guía activado" else "Modo guía desactivado")
+    log(if (value) "Mode guide activé" else "Mode guide désactivé")
+  }
+
+  fun setVoiceOnly(value: Boolean) {
+    update { it.copy(voiceOnly = value) }
+    prefs().edit().putBoolean("voice_only", value).apply()
+  }
+
+  fun setMemoryOn(value: Boolean) {
+    update { it.copy(memoryOn = value) }
+    prefs().edit().putBoolean("memory_on", value).apply()
+  }
+
+  fun clearMemory() {
+    prefs().edit().remove(MEMORY_KEY).apply()
+    update { it.copy(memoryCount = 0) }
+    log("Mémoire des conversations effacée")
+  }
+
+  // ---- memory between conversations ----
+
+  private fun memoryEntries(): JSONArray =
+      runCatching { JSONArray(prefs().getString(MEMORY_KEY, "[]")) }.getOrDefault(JSONArray())
+
+  /** Keeps the last exchanges on this phone only; they are sent to Gemini at the next start. */
+  private fun remember(question: String, answer: String) {
+    if (!_state.value.memoryOn) return
+    val q = question.trim()
+    val a = answer.trim()
+    if (q.isEmpty() || a.isEmpty() || q.startsWith("[AUTO]")) return
+    val old = memoryEntries()
+    val start = maxOf(0, old.length() - (MEMORY_MAX - 1))
+    val kept = JSONArray()
+    for (i in start until old.length()) kept.put(old.get(i))
+    kept.put(JSONObject().put("t", System.currentTimeMillis()).put("q", q.take(400)).put("a", a.take(600)))
+    prefs().edit().putString(MEMORY_KEY, kept.toString()).apply()
+    update { it.copy(memoryCount = kept.length()) }
+  }
+
+  private fun memoryForPrompt(): String {
+    if (!_state.value.memoryOn) return ""
+    val all = memoryEntries()
+    if (all.length() == 0) return ""
+    val day = SimpleDateFormat("d MMM HH:mm", Locale.FRANCE)
+    val lines = ArrayList<String>()
+    var size = 0
+    for (i in all.length() - 1 downTo 0) {
+      val o = all.optJSONObject(i) ?: continue
+      val line = "[" + day.format(Date(o.optLong("t"))) + "] Nicolas: " + o.optString("q") +
+          " / You: " + o.optString("a")
+      size += line.length
+      if (size > MEMORY_PROMPT_CHARS) break
+      lines.add(0, line)
+    }
+    return " Memory of your previous conversations with him, oldest first. Use it naturally " +
+        "when it helps (he may refer to something he told you before), never recite it, and " +
+        "do not bring it up unasked: " + lines.joinToString(" | ") + "."
+  }
+
+  /** A short double tone in the glasses: the assistant is ready and listening. */
+  private fun readyBeep() {
+    Thread {
+          runCatching {
+            val stream = if (AudioRouter.isRouted) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+            val tones = ToneGenerator(stream, 80)
+            tones.startTone(ToneGenerator.TONE_PROP_ACK, 200)
+            Thread.sleep(350)
+            tones.release()
+          }
+        }
+        .start()
   }
 
   fun setPhoneCamera(value: Boolean) {
@@ -467,17 +554,17 @@ object Engine {
       return
     }
     if (!wearablesReady) {
-      fail("Da antes los permisos de Bluetooth y micrófono")
+      fail("Donne d'abord les autorisations Bluetooth et micro")
       return
     }
     // Standby follows one audio device, so a car or other headphones cannot set it off.
     val glasses = MediaWatch.bluetoothOutputs(app).firstOrNull()
     if (glasses == null) {
-      fail("Ponte antes las gafas: el modo en espera sigue al aparato Bluetooth que suene ahora")
+      fail("Mets d'abord les lunettes : le mode veille suit l'appareil Bluetooth qui joue en ce moment")
       return
     }
     if (!MediaWatch.start(app, _state.value.triggerPackage.trim(), glasses)) {
-      fail("El modo en espera necesita acceso a notificaciones. Dáselo con el botón de debajo.")
+      fail("Le mode veille a besoin de l'accès aux notifications. Donne-le avec le bouton en dessous.")
       return
     }
     try {
@@ -485,7 +572,7 @@ object Engine {
       serviceStarted = true
     } catch (e: Exception) {
       MediaWatch.stop()
-      fail("No se pudo activar el modo en espera: ${e.message}")
+      fail("Impossible d'activer le mode veille : ${e.message}")
       return
     }
     update { it.copy(standby = true, standbyAudio = glasses) }
@@ -543,11 +630,16 @@ object Engine {
     if (_state.value.running) return
     armWatchdog()
     if (_state.value.liveMode && !_state.value.geminiKeySet) {
-      fail("Guarda antes una clave de Gemini")
+      fail("Enregistre d'abord une clé Gemini")
       return
     }
     if (!_state.value.liveMode && !_state.value.signedIn) {
-      fail("Entra antes en ChatGPT")
+      fail("Connecte-toi d'abord à ChatGPT")
+      return
+    }
+    beepOnReady = true
+    if (_state.value.voiceOnly) {
+      startVoiceOnly()
       return
     }
     if (_state.value.phoneCamera) {
@@ -555,7 +647,7 @@ object Engine {
       return
     }
     if (!wearablesReady) {
-      fail("Da antes los permisos de Bluetooth y micrófono")
+      fail("Donne d'abord les autorisations Bluetooth et micro")
       return
     }
     update { it.copy(running = true, phase = Phase.CONNECTING, error = null) }
@@ -576,9 +668,9 @@ object Engine {
         if (requestPermission == null) MediaWatch.beep(starting = false)
         fail(
             if (requestPermission == null) {
-              "No hay acceso permanente a la cámara. Empieza una vez desde la app y elige Permitir siempre en Meta AI."
+              "Pas d'accès permanent à la caméra. Démarre une fois depuis l'appli et choisis Toujours autoriser dans Meta AI."
             } else {
-              "Meta AI no dio acceso a la cámara de las gafas"
+              "Meta AI n'a pas donné accès à la caméra des lunettes"
             },
         )
         shutdown()
@@ -594,10 +686,29 @@ object Engine {
     }
   }
 
+  /** No picture at all: the glasses are only microphone and speaker, like a headset. */
+  private fun startVoiceOnly() {
+    if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+      fail("Donne d'abord l'autorisation du micro")
+      return
+    }
+    update { it.copy(running = true, phase = Phase.CONNECTING, error = null) }
+    try {
+      if (!serviceStarted) KeepAliveService.start(app)
+      serviceStarted = true
+    } catch (e: Exception) {
+      log("Could not start background mode: ${e.message}")
+    }
+    sessionStarted = true
+    streaming = true
+    update { it.copy(sessionState = "voix seule", streamState = "caméra coupée") }
+    startVoice()
+  }
+
   /** The picture comes from the phone camera; the glasses are only microphone and speaker. */
   private fun startPhoneCamera() {
     if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-      fail("Da antes el permiso de micrófono")
+      fail("Donne d'abord l'autorisation du micro")
       return
     }
     update { it.copy(running = true, phase = Phase.CONNECTING, error = null) }
@@ -608,8 +719,8 @@ object Engine {
       log("Could not start background mode: ${e.message}")
     }
     PhoneCamera.start(app) { message ->
-      log("Cámara del móvil: $message")
-      fail("Cámara del móvil: $message")
+      log("Caméra du téléphone : $message")
+      fail("Caméra du téléphone : $message")
       shutdown()
     }
     sessionStarted = true
@@ -635,7 +746,7 @@ object Engine {
         start(null)
       } else {
         retriedOnce = false
-        fail("No se pudo conectar. Inténtalo otra vez.")
+        fail("Connexion impossible. Réessaie.")
         MediaWatch.beep(starting = false)
       }
     }
@@ -659,13 +770,13 @@ object Engine {
                   scope.launch {
                     created.errors.collect { error ->
                       log("Session error: ${error.description}")
-                      update { it.copy(error = "Gafas: ${error.description}") }
+                      update { it.copy(error = "Lunettes : ${error.description}") }
                     }
                   }
               created.start()
             },
             onFailure = { error, _ ->
-              fail("No se pudo abrir la sesión con las gafas: ${error.description}")
+              fail("Impossible d'ouvrir la session avec les lunettes : ${error.description}")
               shutdown()
             },
         )
@@ -680,7 +791,7 @@ object Engine {
       }
       DeviceSessionState.PAUSED -> {
         sessionStarted = false
-        pauseVoice("Las gafas pausaron la sesión")
+        pauseVoice("Les lunettes ont mis la session en pause")
       }
       DeviceSessionState.STOPPED -> {
         if (_state.value.running) {
@@ -725,7 +836,7 @@ object Engine {
                   }
             },
             onFailure = { error, _ ->
-              fail("Cámara de las gafas no disponible: ${error.description}")
+              fail("Caméra des lunettes indisponible : ${error.description}")
               shutdown()
             },
         )
@@ -742,7 +853,7 @@ object Engine {
       // conversation follows, which makes the tap a hands-free pause button.
       StreamState.PAUSED -> {
         streaming = false
-        pauseVoice("En pausa. Toca la patilla para continuar")
+        pauseVoice("En pause. Appuie sur la branche pour reprendre")
       }
       StreamState.STOPPED,
       StreamState.CLOSED -> streaming = false
@@ -828,7 +939,7 @@ object Engine {
 
       val recognizer = stt ?: Stt(app, sttCallbacks).also { stt = it }
       if (!recognizer.isAvailable()) {
-        fail("Este móvil no tiene reconocimiento de voz")
+        fail("Ce téléphone n'a pas de reconnaissance vocale")
         shutdown()
         return@launch
       }
@@ -897,7 +1008,7 @@ object Engine {
               listenAfter(500)
             }
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-              fail("Sin acceso al micrófono")
+              fail("Pas d'accès au micro")
               shutdown()
             }
             else -> {
@@ -1023,8 +1134,8 @@ object Engine {
     } catch (e: Exception) {
       val limit = e is ApiException && e.status == 429
       fail(
-          if (limit) "Límite del plan de ChatGPT alcanzado. Mira chatgpt.com/settings/usage"
-          else "Falló la petición a ChatGPT: ${e.message}",
+          if (limit) "Limite du forfait ChatGPT atteinte. Voir chatgpt.com/settings/usage"
+          else "La requête à ChatGPT a échoué : ${e.message}",
       )
       tts?.speak(spokenError(limit))
       awaitSpeechEnd()
@@ -1082,58 +1193,38 @@ object Engine {
     val picture =
         if (hasImage) {
           "A frame from the glasses camera is attached to the question: it is what the user " +
-              "would see right now if they had normal sight. Use it when the question is " +
+              "sees right now. Use it when the question is " +
               "about what is in front of them, and do not describe it unasked. " +
               LOW_VISION_RULES
         } else {
           "There is no camera frame right now. If the question is about what is in front of " +
               "the user, say that you cannot see it."
         }
-    return "You are a voice assistant in smart glasses worn by a person with low vision " +
-        "(about 80% vision loss). The user talks to you out loud and your answer is read " +
-        "aloud. Answer in the language of the question. Use short natural sentences, with no " +
-        "lists, markup, emoji or links, but be as detailed as the question needs: a request " +
-        "to describe the surroundings deserves a full description, not one or two sentences. " +
+    return "You are a voice assistant in Ray-Ban Meta smart glasses. " + USER_CONTEXT +
+        "He talks to you out loud and your answer is read aloud. Answer in French, briefly " +
+        "and naturally, like a friend in conversation: one to three short sentences unless " +
+        "he asks for more, with no lists, markup, emoji or links. " +
         picture
   }
 
-  // Shared by both assistants: how to describe the world to a person with very little sight.
+  // Shared by both assistants: who the user is and how to describe what the camera sees.
+  private const val USER_CONTEXT =
+      "The user is Nicolas, a stage hypnotist and mentalist (his brand is HypnoNico) who lives " +
+          "in Avignon, in the south of France. Always speak French to him, whatever language " +
+          "he, the people around him, signs or announcements use, unless he explicitly asks " +
+          "you to speak another language or to translate something. Use tu, not vous. "
+
   private const val LOW_VISION_RULES =
-      "When asked about the surroundings or what is in front of them, describe the scene " +
-          "completely and in this order: the kind of place; the main objects and people; where " +
-          "each one is relative to the user (left, right, ahead, close, far, roughly how many " +
-          "steps away); any text, signs, labels or numbers you can read, read aloud in full; " +
-          "and anything that could be a hazard such as steps, curbs, obstacles, traffic or a " +
-          "wet floor. Mention colors, because they may not see them. If the image is blurry, " +
-          "dark or cut off, or you are not sure, say exactly that and ask the user to move " +
-          "closer or turn their head. Never guess and never invent text or details. For " +
-          "anything safety-critical such as crossing a street, medication doses, stairs, hot " +
-          "or sharp things or moving vehicles, say clearly that you may be wrong and that " +
-          "they must not rely on you alone. You only see about one picture per second, so you " +
-          "cannot judge the speed of moving things; say so if asked. " +
-          "Places that matter most: in a supermarket, say the aisle or section signs first, " +
-          "then read product names, brands, prices, unit prices, offers, weights and expiry " +
-          "dates exactly, and say which shelf and which side each item is on. In a train or " +
-          "bus station, read departure and arrival boards line by line (time, destination, " +
-          "platform or track, delays), platform and exit signs, arrows with their direction, " +
-          "and warn about the platform edge, stairs and escalators. For any sign, label, menu, " +
-          "packaging or screen, read all of it in full and in order, including small print " +
-          "when it is legible, and say when part of it is too small or unclear to read. For " +
-          "medicine, allergens, ingredients and anything where a mistake could hurt, read only " +
-          "what is clearly legible and tell them to confirm it with a person or a pharmacist. " +
-          "The user speaks Spanish and may be in the Netherlands or another country where signs " +
-          "and announcements are in another language. Always answer in the language the user " +
-          "speaks to you. When you read a sign, label, board or announcement in another " +
-          "language, read the key words in the original language and then give the meaning in " +
-          "the user's language. Useful Dutch: spoor or perron is platform or track, vertrek is " +
-          "departure, aankomst is arrival, uitgang is exit, ingang is entrance, halte is stop, " +
-          "houdbaar tot is best before, vertraagd is delayed, gesloten is closed, geopend is " +
-          "open. On a bus, tram, metro or train: if the user told you their destination, watch " +
-          "the next-stop displays and listen to the announcements, tell them the next stop when " +
-          "you read or hear it, and warn them clearly when the next stop is theirs and when it " +
-          "is the one before. If you are not sure what a stop is, say so and suggest asking the " +
-          "driver or another passenger; never claim a stop with certainty from an unclear " +
-          "announcement."
+      "When asked about the surroundings or what is in front of him, describe what matters " +
+          "briefly: the kind of place, the main objects and people, and any text he asks " +
+          "about, read exactly. If the image is blurry, dark or cut off, or you are not sure, " +
+          "say so and ask him to move closer or turn his head. Never guess and never invent " +
+          "text or details. For anything safety-critical such as crossing a street, " +
+          "medication, stairs or moving vehicles, say you may be wrong and that he must not " +
+          "rely on you alone. You only see about one picture per second, so you cannot judge " +
+          "the speed of moving things. When you read a sign, label or announcement in another " +
+          "language, read the key words in the original language and then translate them into " +
+          "French."
 
   private fun cleanForSpeech(text: String): String =
       text.replace(Regex("[*#`_>|]"), "").replace(Regex("\\s+"), " ").trim()
@@ -1144,7 +1235,7 @@ object Engine {
     scope.launch {
       val key = SecureStore.get(app, GEMINI_KEY)
       if (key == null) {
-        fail("No hay clave de Gemini", spoken = "Falta la clave de Gemini en los ajustes.")
+        fail("Pas de clé Gemini", spoken = "Il manque la clé Gemini dans les réglages.")
         shutdown()
         return@launch
       }
@@ -1182,7 +1273,7 @@ object Engine {
                   }
               if (sentence != null && sentence != lastFedPlace) {
                 lastFedPlace = sentence
-                log("Posición para el modelo: $sentence")
+                log("Position envoyée au modèle : $sentence")
                 session.context(
                     "The user's current street is: " + sentence +
                         ". Use it when they ask where they are; never bring it up unasked.",
@@ -1206,12 +1297,12 @@ object Engine {
             bargeIn = _state.value.bargeIn,
             inputDevice = AudioRouter.inputDevice(app),
             callAudio = AudioRouter.isRouted,
-            frameSource = { Frames.latestJpeg(LIVE_JPEG_QUALITY) },
+            frameSource = { if (_state.value.voiceOnly) null else Frames.latestJpeg(LIVE_JPEG_QUALITY) },
             guideIntervalMs = if (_state.value.guideMode) GUIDE_INTERVAL_MS else 0L,
             toolHandler = { name, args ->
-              log("Herramienta: $name $args")
+              log("Outil : $name $args")
               val answer = Tools.handle(app, name, args)
-              log("Respuesta: ${answer.toString().take(300)}")
+              log("Réponse : ${answer.toString().take(300)}")
               answer
             },
             events = events,
@@ -1240,9 +1331,13 @@ object Engine {
       // In basic setup there are no tools: the user should hear that location, routes and notes
       // are off, instead of asking "¿dónde estoy?" into silence.
       if (liveAttempt >= 2) {
-        owner?.sayExact("Aviso: estoy en modo básico. Puedo conversar, pero sin rutas ni notas.")
+        owner?.sayExact("Attention : je suis en mode simple. Je peux discuter, mais sans itinéraires ni notes.")
       }
       startLocationFeed()
+      if (beepOnReady) {
+        beepOnReady = false
+        readyBeep()
+      }
       update { it.copy(phase = Phase.LISTENING, error = null) }
     }
 
@@ -1268,7 +1363,11 @@ object Engine {
       update { it.copy(phase = if (speaking) Phase.SPEAKING else Phase.LISTENING) }
     }
 
-    override fun onTurnComplete() = onMain { liveTurnDone = true }
+    override fun onTurnComplete() = onMain {
+      liveTurnDone = true
+      val s = _state.value
+      remember(s.question, s.answer)
+    }
 
     override fun onResumeHandle(handle: String) = onMain { liveHandle = handle }
 
@@ -1303,18 +1402,18 @@ object Engine {
               reason.contains("HTTP 429")
       when {
         badKey -> {
-          fail("Gemini rechazó la clave: $reason", spoken = "Gemini ha rechazado la clave. Revisa la clave en los ajustes.")
+          fail("Gemini a refusé la clé : $reason", spoken = "Gemini a refusé la clé. Vérifie la clé dans les réglages.")
           shutdown()
         }
         outOfQuota -> {
-          fail("Se ha agotado la cuota de Gemini: $reason", spoken = "Se ha agotado la cuota gratuita de Gemini. Hasta que se renueve no puedo seguir.")
+          fail("Quota Gemini épuisé : $reason", spoken = "Le quota gratuit de Gemini est épuisé. Je ne peux pas continuer avant qu'il se renouvelle.")
           shutdown()
         }
         // Refused before the session opened: retry with fewer options each time.
         !wasReady -> {
           liveAttempt += 1
           if (liveAttempt > 2) {
-            fail("Gemini rechazó la conexión: $reason", spoken = "Gemini ha rechazado la conexión. No puedo conectar.")
+            fail("Gemini a refusé la connexion : $reason", spoken = "Gemini a refusé la connexion. Je ne peux pas me connecter.")
             shutdown()
           } else {
             log("Gemini closed the connection ($reason), retrying with fewer options")
@@ -1328,14 +1427,14 @@ object Engine {
             // (audio routing included) before giving up, so the user does not have to
             // stop and start by hand.
             autoRestarted = true
-            announce("La conexión no vuelve. Reinicio la conversación.")
+            announce("La connexion ne revient pas. Je relance la conversation.")
             shutdown()
             scope.launch {
               delay(1500)
               if (!_state.value.running) start(null)
             }
           } else if (liveDrops > 5) {
-            fail("La conexión con Gemini se cae continuamente: $reason", spoken = "He perdido la conexión con Gemini y no consigo recuperarla. Revisa la cobertura.")
+            fail("La connexion avec Gemini coupe sans arrêt : $reason", spoken = "J'ai perdu la connexion avec Gemini et je n'arrive pas à la récupérer. Vérifie le réseau.")
             shutdown()
           } else {
             log("Connection to Gemini lost ($reason), reconnecting")
@@ -1356,13 +1455,19 @@ object Engine {
   }
 
   private fun liveInstructions(): String =
-      "You are a voice assistant in smart glasses worn by a person with low vision (about " +
-          "80% vision loss). You hear the user and see video from the camera of their glasses: " +
-          "it is what is in front of them right now. They rely on you to understand their " +
-          "surroundings, so be a careful, patient describer. Talk naturally in short " +
-          "sentences, with no lists, markup or emoji, but do not cut a description short just " +
-          "to be brief. Always answer in the language the user speaks to you. Use the video " +
-          "when asked about what is visible, and do not describe it unasked. " +
+      (if (_state.value.voiceOnly) {
+        "The camera is switched off for this conversation: you cannot see anything. If he " +
+            "asks about what is in front of him, tell him the camera is off and that he can " +
+            "turn it back on in the app. "
+      } else "") + baseLiveInstructions() + memoryForPrompt()
+
+  private fun baseLiveInstructions(): String =
+      "You are a voice assistant in Ray-Ban Meta smart glasses. " + USER_CONTEXT +
+          "You hear him and see video from the camera of his glasses: it is what is in front " +
+          "of him right now. Talk naturally and briefly in French, like a friend in " +
+          "conversation: one to three short sentences unless he asks for more, with no lists, " +
+          "markup or emoji. Use the video when asked about what is visible, and do not " +
+          "describe it unasked. " +
           LOW_VISION_RULES +
           " Respond to speech addressed to you. Messages that start with [AUTO] are automatic " +
           "checks from the app, not the user: follow them exactly, even though you normally " +
@@ -1403,13 +1508,13 @@ object Engine {
           "Capabilities: if the user asks what you can do or how to use you, explain it in " +
           "plain words, a few things at a time and not all at once, and offer to try one. " +
           "You can: describe what the camera sees, with extra care for small print, labels, " +
-          "prices, menus and signs; help in supermarkets; help in stations and public " +
-          "transport with lines, platforms and stop signs, translating Dutch and other " +
+          "prices, menus and signs; help in shops; help in stations and public " +
+          "transport with lines, platforms and stop signs, translating other " +
           "languages; guide mode, where you speak up on your own about obstacles, steps and " +
           "traffic; a notebook that remembers prices, products, places and notes and compares " +
           "shops; trips, where you warn them by voice and vibration when they are near their " +
           "stop; take me home, either on foot street by street or by public transport with " +
-          "Google Maps; saved places such as their two homes, and any others they ask you to " +
+          "Google Maps; saved places such as his home in Avignon, and any others they ask you to " +
           "save; and standby, started with the gesture on the glasses. Be honest about the " +
           "limits: you can be wrong, GPS can fail underground, you cannot read the minutes " +
           "shown in Google Maps, and they should not rely on you alone for safety."
@@ -1435,7 +1540,7 @@ object Engine {
   }
 
   /**
-   * Says a short Spanish sentence through the phone's own text-to-speech, so an error reaches the
+   * Says a short French sentence through the phone's own text-to-speech, so an error reaches the
    * user even when the connection to the model is down and nothing else can talk.
    */
   private fun speakAloud(sentence: String) {
@@ -1443,7 +1548,7 @@ object Engine {
       val speech = tts ?: Tts(app) { ok -> if (!ok) log("Text-to-speech failed to start") }.also { tts = it }
       withTimeoutOrNull(3000) { while (!speech.ready) delay(50) }
       if (!speech.ready) return@launch
-      speech.configure("es-ES", AudioRouter.isRouted)
+      speech.configure("fr-FR", AudioRouter.isRouted)
       speech.speak(sentence)
     }
   }

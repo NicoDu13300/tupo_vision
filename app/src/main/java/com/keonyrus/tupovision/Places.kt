@@ -115,17 +115,10 @@ object Places {
       val seed =
           mutableListOf(
               Spot(
-                  "Casa en Países Bajos",
-                  "De Veste 17, Lelystad, Países Bajos",
-                  52.51769,
-                  5.4767485,
-                  true,
-              ),
-              Spot(
-                  "Casa en Las Palmas",
-                  "Calle María Amador 9, 35016 Las Palmas de Gran Canaria, España",
-                  28.069988,
-                  -15.4194907,
+                  "Maison",
+                  "77 avenue Monclar, 84000 Avignon, France",
+                  43.935096,
+                  4.804534,
                   true,
               ),
           )
@@ -305,7 +298,7 @@ object Places {
   private fun resolve(context: Context, query: String): Spot? {
     val q = query.trim().lowercase()
     if (q.isEmpty()) return null
-    val homeWords = listOf("home", "casa", "mi casa", "hogar", "thuis", "naar huis")
+    val homeWords = listOf("home", "maison", "chez moi", "à la maison", "casa", "mi casa")
     if (homeWords.any { q == it || q.endsWith(" $it") }) return nearestHome(context)
     val saved = load(context).firstOrNull { it.name.lowercase().let { n -> n.contains(q) || q.contains(n) } }
     return saved ?: geocode(context, query)

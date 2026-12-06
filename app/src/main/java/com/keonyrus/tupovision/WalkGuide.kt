@@ -35,7 +35,7 @@ object WalkGuide {
   private var destLat = 0.0
   private var destLon = 0.0
   private var destName = ""
-  private var language = "es-ES"
+  private var language = "fr-FR"
   private var manager: LocationManager? = null
   private var appContext: Context? = null
   private val listener = LocationListener { onLocation(it) }
@@ -58,7 +58,7 @@ object WalkGuide {
     val here =
         Places.here(app) ?: return error("the phone has no location yet; wait a moment and try again")
     stop()
-    language = Engine.state.value.language.ifBlank { "es-ES" }
+    language = Engine.state.value.language.ifBlank { "fr-FR" }
     val route =
         Routing.route(here.latitude, here.longitude, lat, lon, language)
             ?: return error("could not get a walking route; there may be no internet")
